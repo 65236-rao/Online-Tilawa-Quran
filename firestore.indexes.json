@@ -1,0 +1,11 @@
+{
+  "indexes": [
+    { "collectionGroup": "enrollments", "queryScope": "COLLECTION",
+      "fields": [ {"fieldPath":"studentId","order":"ASCENDING"}, {"fieldPath":"enrolledAt","order":"DESCENDING"} ] },
+    { "collectionGroup": "assignments", "queryScope": "COLLECTION",
+      "fields": [ {"fieldPath":"teacherId","order":"ASCENDING"}, {"fieldPath":"dueDate","order":"ASCENDING"} ] },
+    { "collectionGroup": "courses", "queryScope": "COLLECTION",
+      "fields": [ {"fieldPath":"teacherId","order":"ASCENDING"}, {"fieldPath":"createdAt","order":"DESCENDING"} ] }
+  ],
+  "fieldOverrides": []
+}

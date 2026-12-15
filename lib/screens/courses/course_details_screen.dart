@@ -1,25 +1,45 @@
 import 'package:flutter/material.dart';
 
+import '../../services/backend/backend.dart';
+import '../../services/backend/course_mapper.dart';
 import '../../widgets/course_card.dart';
 import '../../widgets/section_title.dart';
 
 class CourseDetailsScreen extends StatelessWidget {
   final Course course;
 
-  const CourseDetailsScreen({
-    super.key,
-    required this.course,
-  });
+  const CourseDetailsScreen({super.key, required this.course});
 
   void _showMessage(BuildContext context, String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-        ),
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
       );
+  }
+
+  Future<void> _enroll(BuildContext context) async {
+    if (course.id == null || !backendReady) {
+      _showMessage(
+        context,
+        'This is a sample course. Live courses can be enrolled in.',
+      );
+      return;
+    }
+    try {
+      if (Backend.instance.uid == null) {
+        _showMessage(context, 'Please sign in from the Profile tab to enroll.');
+        return;
+      }
+      await Backend.instance.enrollments.enroll(course.id!);
+      if (context.mounted) {
+        _showMessage(context, 'You are enrolled in ${course.title}.');
+      }
+    } catch (_) {
+      if (context.mounted) {
+        _showMessage(context, 'Could not enroll right now. Please try again.');
+      }
+    }
   }
 
   @override
@@ -33,10 +53,7 @@ class CourseDetailsScreen extends StatelessWidget {
         scrolledUnderElevation: 0,
         title: const Text(
           'Course Details',
-          style: TextStyle(
-            fontSize: 19,
-            fontWeight: FontWeight.w800,
-          ),
+          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
         ),
       ),
       body: Center(
@@ -73,11 +90,7 @@ class CourseDetailsScreen extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: () => _showMessage(
-                    context,
-                    'Enrollment is a sample interaction. '
-                        'Real enrollment will be connected later.',
-                  ),
+                  onPressed: () => _enroll(context),
                   icon: const Icon(Icons.menu_book_rounded),
                   label: const Text('Enroll in This Course'),
                   style: FilledButton.styleFrom(
@@ -98,10 +111,7 @@ class CourseDetailsScreen extends StatelessWidget {
               const Text(
                 'Your learning journey starts with one lesson.',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: appMuted,
-                  fontSize: 12,
-                ),
+                style: TextStyle(color: appMuted, fontSize: 12),
               ),
             ],
           ),
@@ -117,10 +127,7 @@ class CourseDetailsScreen extends StatelessWidget {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            appEmerald,
-            Color(0xFF194637),
-          ],
+          colors: [appEmerald, Color(0xFF194637)],
         ),
         borderRadius: BorderRadius.circular(26),
         boxShadow: [
@@ -144,9 +151,7 @@ class CourseDetailsScreen extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: appGold.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(30),
-                  border: Border.all(
-                    color: appGold.withValues(alpha: 0.4),
-                  ),
+                  border: Border.all(color: appGold.withValues(alpha: 0.4)),
                 ),
                 child: Text(
                   course.category.toUpperCase(),
@@ -159,10 +164,7 @@ class CourseDetailsScreen extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              const Icon(
-                Icons.auto_awesome_rounded,
-                color: appGold,
-              ),
+              const Icon(Icons.auto_awesome_rounded, color: appGold),
             ],
           ),
           const SizedBox(height: 24),
@@ -173,11 +175,7 @@ class CourseDetailsScreen extends StatelessWidget {
               color: Colors.white.withValues(alpha: 0.09),
               borderRadius: BorderRadius.circular(22),
             ),
-            child: Icon(
-              course.icon,
-              color: appGold,
-              size: 40,
-            ),
+            child: Icon(course.icon, color: appGold, size: 40),
           ),
           const SizedBox(height: 20),
           Text(
@@ -227,9 +225,7 @@ class CourseDetailsScreen extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: const Color(0xFFE8E5DA),
-        ),
+        border: Border.all(color: const Color(0xFFE8E5DA)),
       ),
       child: Row(
         children: [
@@ -262,11 +258,7 @@ class CourseDetailsScreen extends StatelessWidget {
                 const SizedBox(height: 6),
                 const Text(
                   'Guidance for your Quran learning journey.',
-                  style: TextStyle(
-                    color: appMuted,
-                    fontSize: 13,
-                    height: 1.5,
-                  ),
+                  style: TextStyle(color: appMuted, fontSize: 13, height: 1.5),
                 ),
               ],
             ),
@@ -288,9 +280,7 @@ class CourseDetailsScreen extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: const Color(0xFFE8E5DA),
-        ),
+        border: Border.all(color: const Color(0xFFE8E5DA)),
       ),
       child: Column(
         children: outcomes.map((outcome) {
@@ -331,24 +321,15 @@ class CourseDetailsScreen extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: const Color(0xFFE8E5DA),
-          ),
+          border: Border.all(color: const Color(0xFFE8E5DA)),
         ),
         child: const Column(
           children: [
-            Icon(
-              Icons.menu_book_rounded,
-              color: appEmerald,
-              size: 34,
-            ),
+            Icon(Icons.menu_book_rounded, color: appEmerald, size: 34),
             SizedBox(height: 10),
             Text(
               'Lessons coming soon',
-              style: TextStyle(
-                color: appInk,
-                fontWeight: FontWeight.w700,
-              ),
+              style: TextStyle(color: appInk, fontWeight: FontWeight.w700),
             ),
           ],
         ),
@@ -359,9 +340,7 @@ class CourseDetailsScreen extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: const Color(0xFFE8E5DA),
-        ),
+        border: Border.all(color: const Color(0xFFE8E5DA)),
       ),
       child: Column(
         children: List.generate(course.lessons.length, (index) {
@@ -412,10 +391,7 @@ class CourseDetailsScreen extends StatelessWidget {
                       const SizedBox(width: 5),
                       Text(
                         lesson.duration,
-                        style: const TextStyle(
-                          color: appMuted,
-                          fontSize: 12,
-                        ),
+                        style: const TextStyle(color: appMuted, fontSize: 12),
                       ),
                     ],
                   ),
@@ -431,12 +407,12 @@ class CourseDetailsScreen extends StatelessWidget {
                     _showMessage(
                       context,
                       'Sample lesson selected: ${lesson.title}. '
-                          'Video playback will be added later.',
+                      'Video playback will be added later.',
                     );
                   } else {
                     _showMessage(
                       context,
-                      'Enrollment is not connected yet.',
+                      'Enroll in this course to unlock this lesson.',
                     );
                   }
                 },
@@ -461,18 +437,12 @@ class CourseDetailsScreen extends StatelessWidget {
       decoration: BoxDecoration(
         color: const Color(0xFFF0EBDD),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: const Color(0xFFE7DFC9),
-        ),
+        border: Border.all(color: const Color(0xFFE7DFC9)),
       ),
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.lightbulb_outline_rounded,
-            color: appEmerald,
-            size: 23,
-          ),
+          Icon(Icons.lightbulb_outline_rounded, color: appEmerald, size: 23),
           SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -489,12 +459,8 @@ class CourseDetailsScreen extends StatelessWidget {
                 SizedBox(height: 6),
                 Text(
                   'Set aside regular time for learning and review '
-                      'each lesson before moving forward.',
-                  style: TextStyle(
-                    color: appMuted,
-                    fontSize: 13,
-                    height: 1.6,
-                  ),
+                  'each lesson before moving forward.',
+                  style: TextStyle(color: appMuted, fontSize: 13, height: 1.6),
                 ),
               ],
             ),
@@ -509,20 +475,13 @@ class _HeroStat extends StatelessWidget {
   final IconData icon;
   final String value;
 
-  const _HeroStat({
-    required this.icon,
-    required this.value,
-  });
+  const _HeroStat({required this.icon, required this.value});
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(
-          icon,
-          color: appGold,
-          size: 19,
-        ),
+        Icon(icon, color: appGold, size: 19),
         const SizedBox(width: 8),
         Expanded(
           child: Text(

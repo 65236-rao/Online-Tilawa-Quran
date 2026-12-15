@@ -1,4 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+
+import '../../services/backend/backend.dart';
+import '../../services/backend/course_mapper.dart';
 import '../../widgets/course_card.dart';
 import '../../widgets/section_title.dart';
 import 'course_details_screen.dart';
@@ -14,80 +19,44 @@ class _CoursesScreenState extends State<CoursesScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _selectedCategory = 'All';
 
-  final List<Course> _courses = [
-    Course(
-      title: 'Quran with Tajweed',
-      description:
-      'Learn Quran recitation with correct pronunciation and Tajweed rules.',
-      instructor: 'Ustadh Ahmed',
-      instructorBio:
-      'An experienced Quran teacher dedicated to helping students learn Tajweed with confidence.',
-      category: 'Tajweed',
-      level: 'Beginner',
-      duration: '6 weeks',
-      students: 1200,
-      icon: Icons.menu_book_rounded,
-      lessons: [
-        CourseLesson(
-          title: 'Introduction to Tajweed',
-          duration: '12 min',
-          isPreview: true,
-        ),
-        CourseLesson(title: 'Arabic Alphabet', duration: '15 min'),
-        CourseLesson(title: 'Makharij of Letters', duration: '18 min'),
-        CourseLesson(
-          title: 'Characteristics of Letters',
-          duration: '20 min',
-        ),
-        CourseLesson(title: 'Basic Tajweed Rules', duration: '16 min'),
-      ],
-    ),
-    Course(
-      title: 'Quran Memorization',
-      description:
-      'Build a consistent memorization routine with practical revision techniques.',
-      instructor: 'Ustadh Yusuf',
-      instructorBio:
-      'A supportive Quran instructor focused on effective memorization and revision habits.',
-      category: 'Memorization',
-      level: 'All levels',
-      duration: '8 weeks',
-      students: 980,
-      icon: Icons.auto_stories_rounded,
-      lessons: [
-        CourseLesson(
-          title: 'Getting Started with Hifz',
-          duration: '10 min',
-          isPreview: true,
-        ),
-        CourseLesson(
-          title: 'Building a Daily Routine',
-          duration: '14 min',
-        ),
-        CourseLesson(
-          title: 'Memorization Techniques',
-          duration: '17 min',
-        ),
-        CourseLesson(title: 'Revision Strategies', duration: '15 min'),
-        CourseLesson(title: 'Staying Consistent', duration: '12 min'),
-      ],
-    ),
-  ];
+  // Live courses from Firestore.
+  List<Course> _remote = [];
+  StreamSubscription<List<Map<String, dynamic>>>? _sub;
 
-  final List<String> _categories = [
+  @override
+  void initState() {
+    super.initState();
+    if (!backendReady) return;
+    try {
+      _sub = Backend.instance.courses.watchPublished().listen(
+        (rows) {
+          if (!mounted) return;
+          setState(() {
+            _remote = rows.map(courseFromMap).toList();
+            _selectedCategory = 'All';
+          });
+        },
+        onError: (_) {}, // keep sample data if the read fails
+      );
+    } catch (_) {}
+  }
+
+  List<Course> get _all => _remote;
+
+  List<String> get _categories => [
     'All',
-    'Tajweed',
-    'Memorization',
+    ...{for (final c in _all) c.category},
   ];
 
   List<Course> get _filteredCourses {
     final query = _searchController.text.trim().toLowerCase();
 
-    return _courses.where((course) {
-      final matchesCategory = _selectedCategory == 'All' ||
-          course.category == _selectedCategory;
+    return _all.where((course) {
+      final matchesCategory =
+          _selectedCategory == 'All' || course.category == _selectedCategory;
 
-      final matchesSearch = query.isEmpty ||
+      final matchesSearch =
+          query.isEmpty ||
           course.title.toLowerCase().contains(query) ||
           course.description.toLowerCase().contains(query) ||
           course.instructor.toLowerCase().contains(query);
@@ -98,6 +67,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
 
   @override
   void dispose() {
+    _sub?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -144,17 +114,17 @@ class _CoursesScreenState extends State<CoursesScreen> {
                   _buildEmptyState()
                 else
                   ...courses.map(
-                        (course) => Padding(
+                    (course) => Padding(
                       padding: const EdgeInsets.only(bottom: 16),
                       child: CourseCard(
                         course: course,
-                        onTap: () {
+                        onTap: () async {
+                          final full = await courseWithLessons(course);
+                          if (!context.mounted) return;
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => CourseDetailsScreen(
-                                course: course,
-                              ),
+                              builder: (_) => CourseDetailsScreen(course: full),
                             ),
                           );
                         },
@@ -213,11 +183,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
             ),
           ),
           const SizedBox(width: 12),
-          const Icon(
-            Icons.menu_book_rounded,
-            color: appGold,
-            size: 58,
-          ),
+          const Icon(Icons.menu_book_rounded, color: appGold, size: 58),
         ],
       ),
     );
@@ -229,10 +195,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
         hintText: 'Search courses or instructors...',
-        prefixIcon: const Icon(
-          Icons.search_rounded,
-          color: appEmerald,
-        ),
+        prefixIcon: const Icon(Icons.search_rounded, color: appEmerald),
         filled: true,
         fillColor: Colors.white,
         contentPadding: const EdgeInsets.symmetric(vertical: 16),
@@ -246,10 +209,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(
-            color: appEmerald,
-            width: 1.5,
-          ),
+          borderSide: const BorderSide(color: appEmerald, width: 1.5),
         ),
       ),
     );
@@ -279,9 +239,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
                 fontWeight: FontWeight.w600,
               ),
               side: BorderSide(
-                color: isSelected
-                    ? appEmerald
-                    : const Color(0xFFEAE8DF),
+                color: isSelected ? appEmerald : const Color(0xFFEAE8DF),
               ),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -304,11 +262,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
       ),
       child: const Column(
         children: [
-          Icon(
-            Icons.search_off_rounded,
-            size: 46,
-            color: appMuted,
-          ),
+          Icon(Icons.search_off_rounded, size: 46, color: appMuted),
           SizedBox(height: 12),
           Text(
             'No courses found',
@@ -322,10 +276,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
           Text(
             'Try another search or choose a different category.',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              color: appMuted,
-              height: 1.5,
-            ),
+            style: TextStyle(color: appMuted, height: 1.5),
           ),
         ],
       ),

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-const Color appEmerald = Color(0xFF126B50);
-const Color appCream = Color(0xFFFFFCF5);
-const Color appGold = Color(0xFFE4C477);
+const Color appEmerald = Color(0xFF0B563F);
+const Color appCream = Color(0xFFF6F3E9);
+const Color appGold = Color(0xFFD8B85E);
 const Color appInk = Color(0xFF24352D);
 const Color appMuted = Color(0xFF778078);
 

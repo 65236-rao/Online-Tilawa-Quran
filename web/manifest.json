@@ -1,11 +1,11 @@
 {
-    "name": "online_quran_flutter",
-    "short_name": "online_quran_flutter",
+    "name": "Tilawa Quran App",
+    "short_name": "Tilawa",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Tilawa: read the Quran and learn with courses.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "849983222755",
+    "project_id": "online-quran-system",
+    "storage_bucket": "online-quran-system.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:849983222755:android:c6c5fd5b1d095824a966d6",
+        "android_client_info": {
+          "package_name": "com.example.online_quran_flutter"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCPrMlcQ-NtyHGFPpYa-VPHKqCWXF4sEn0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/app_brand.dart';
+
+import '../../services/backend/teacher_data.dart';
+import '../../services/backend/backend.dart';
+
 const Color _green = Color(0xFF174D3A);
 const Color _cream = Color(0xFFFAF7EF);
 const Color _text = Color(0xFF26352D);
@@ -14,52 +19,32 @@ class TeacherAssignmentsScreen extends StatefulWidget {
       _TeacherAssignmentsScreenState();
 }
 
-class _TeacherAssignmentsScreenState
-    extends State<TeacherAssignmentsScreen> {
+class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
   String _selectedFilter = 'All';
 
-  final List<Map<String, dynamic>> _assignments = [
-    {
-      'title': 'Surah Al-Fatiha Recitation',
-      'course': 'Quran Reading - Level 1',
-      'dueDate': '20 Oct 2026',
-      'students': 18,
-      'status': 'Pending',
-      'icon': Icons.menu_book_rounded,
-    },
-    {
-      'title': 'Tajweed Rules Practice',
-      'course': 'Tajweed Fundamentals',
-      'dueDate': '22 Oct 2026',
-      'students': 15,
-      'status': 'Submitted',
-      'icon': Icons.record_voice_over_rounded,
-    },
-    {
-      'title': 'Memorize Surah Al-Ikhlas',
-      'course': 'Hifz Practice',
-      'dueDate': '24 Oct 2026',
-      'students': 12,
-      'status': 'Pending',
-      'icon': Icons.auto_stories_rounded,
-    },
-    {
-      'title': 'Arabic Letters Worksheet',
-      'course': 'Arabic for Beginners',
-      'dueDate': '26 Oct 2026',
-      'students': 20,
-      'status': 'Pending',
-      'icon': Icons.edit_note_rounded,
-    },
-    {
-      'title': 'Daily Revision Exercise',
-      'course': 'Quran Reading - Level 1',
-      'dueDate': '18 Oct 2026',
-      'students': 18,
-      'status': 'Submitted',
-      'icon': Icons.task_alt_rounded,
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadLive();
+  }
+
+  /// Replaces the sample assignments with the teacher's real ones (if any).
+  Future<void> _loadLive() async {
+    final rows = await TeacherData.assignments();
+    if (!mounted) return;
+    setState(() => _assignments = rows);
+  }
+
+  /// Saves a Pending/Submitted change for live assignments.
+  void _persistStatus(Map<String, dynamic> a) {
+    final id = a['id'];
+    if (id is! String) return; // sample data
+    Backend.instance.assignments
+        .update(id, {'status': a['status']})
+        .catchError((_) {});
+  }
+
+  List<Map<String, dynamic>> _assignments = [];
 
   int get _pendingCount => _assignments
       .where((assignment) => assignment['status'] == 'Pending')
@@ -84,15 +69,15 @@ class _TeacherAssignmentsScreenState
     final originalIndex = _assignments.indexOf(assignment);
 
     setState(() {
-      _assignments[originalIndex]['status'] =
-      assignment['status'] == 'Pending' ? 'Submitted' : 'Pending';
+      _assignments[originalIndex]['status'] = assignment['status'] == 'Pending'
+          ? 'Submitted'
+          : 'Pending';
     });
+    _persistStatus(_assignments[originalIndex]);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          '${assignment['title']} status updated.',
-        ),
+        content: Text('${assignment['title']} status updated.'),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -147,37 +132,31 @@ class _TeacherAssignmentsScreenState
               const SizedBox(height: 16),
               const Text(
                 'This is sample assignment data. Changes are temporary.',
-                style: TextStyle(
-                  color: _muted,
-                  fontSize: 12,
-                ),
+                style: TextStyle(color: _muted, fontSize: 12),
               ),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text(
-                'Close',
-                style: TextStyle(color: _green),
-              ),
+              child: const Text('Close', style: TextStyle(color: _green)),
             ),
             ElevatedButton(
               onPressed: () {
                 Navigator.pop(dialogContext);
                 final index = _assignments.indexOf(assignment);
                 setState(() {
-                  _assignments[index]['status'] =
-                  isSubmitted ? 'Pending' : 'Submitted';
+                  _assignments[index]['status'] = isSubmitted
+                      ? 'Pending'
+                      : 'Submitted';
                 });
+                _persistStatus(_assignments[index]);
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: _green,
                 foregroundColor: Colors.white,
               ),
-              child: Text(
-                isSubmitted ? 'Mark Pending' : 'Mark Submitted',
-              ),
+              child: Text(isSubmitted ? 'Mark Pending' : 'Mark Submitted'),
             ),
           ],
         );
@@ -195,13 +174,7 @@ class _TeacherAssignmentsScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  color: _muted,
-                  fontSize: 12,
-                ),
-              ),
+              Text(label, style: const TextStyle(color: _muted, fontSize: 12)),
               const SizedBox(height: 3),
               Text(
                 value,
@@ -248,10 +221,7 @@ class _TeacherAssignmentsScreenState
                         const SizedBox(height: 6),
                         const Text(
                           'Create a clear learning path for every student.',
-                          style: TextStyle(
-                            color: _muted,
-                            fontSize: 13,
-                          ),
+                          style: TextStyle(color: _muted, fontSize: 13),
                         ),
                         const SizedBox(height: 20),
                         _buildSummaryCards(),
@@ -281,9 +251,7 @@ class _TeacherAssignmentsScreenState
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(
-          bottom: BorderSide(color: Color(0xFFE9E8DF)),
-        ),
+        border: Border(bottom: BorderSide(color: Color(0xFFE9E8DF))),
       ),
       child: Row(
         children: [
@@ -306,7 +274,7 @@ class _TeacherAssignmentsScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Noor Academy',
+                  AppBrand.academy,
                   style: TextStyle(
                     color: _green,
                     fontWeight: FontWeight.bold,
@@ -327,10 +295,7 @@ class _TeacherAssignmentsScreenState
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 11,
-              vertical: 7,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
             decoration: BoxDecoration(
               color: _cream,
               borderRadius: BorderRadius.circular(20),
@@ -391,11 +356,7 @@ class _TeacherAssignmentsScreenState
               color: Colors.white.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(18),
             ),
-            child: const Icon(
-              Icons.assignment_rounded,
-              color: _gold,
-              size: 31,
-            ),
+            child: const Icon(Icons.assignment_rounded, color: _gold, size: 31),
           ),
         ],
       ),
@@ -436,16 +397,13 @@ class _TeacherAssignmentsScreenState
   }
 
   Widget _buildSummaryCard(
-      String label,
-      String value,
-      IconData icon,
-      Color color,
-      ) {
+    String label,
+    String value,
+    IconData icon,
+    Color color,
+  ) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 10,
-        vertical: 15,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(17),
@@ -469,10 +427,7 @@ class _TeacherAssignmentsScreenState
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: _muted,
-              fontSize: 11,
-            ),
+            style: const TextStyle(color: _muted, fontSize: 11),
           ),
         ],
       ),
@@ -572,10 +527,7 @@ class _TeacherAssignmentsScreenState
                     const SizedBox(height: 5),
                     Text(
                       assignment['course'] as String,
-                      style: const TextStyle(
-                        color: _muted,
-                        fontSize: 12,
-                      ),
+                      style: const TextStyle(color: _muted, fontSize: 12),
                     ),
                   ],
                 ),
@@ -620,9 +572,8 @@ class _TeacherAssignmentsScreenState
               const SizedBox(width: 10),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: () => _toggleStatus(
-                    _filteredAssignments.indexOf(assignment),
-                  ),
+                  onPressed: () =>
+                      _toggleStatus(_filteredAssignments.indexOf(assignment)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _green,
                     foregroundColor: Colors.white,
@@ -646,14 +597,12 @@ class _TeacherAssignmentsScreenState
 
   Widget _buildStatusBadge(bool isSubmitted) {
     final color = isSubmitted ? const Color(0xFF347653) : _gold;
-    final background =
-    isSubmitted ? const Color(0xFFE7F3EA) : const Color(0xFFFFF3D8);
+    final background = isSubmitted
+        ? const Color(0xFFE7F3EA)
+        : const Color(0xFFFFF3D8);
 
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 9,
-        vertical: 6,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(20),
@@ -675,13 +624,7 @@ class _TeacherAssignmentsScreenState
       children: [
         Icon(icon, color: _muted, size: 15),
         const SizedBox(width: 6),
-        Text(
-          label,
-          style: const TextStyle(
-            color: _muted,
-            fontSize: 11,
-          ),
-        ),
+        Text(label, style: const TextStyle(color: _muted, fontSize: 11)),
       ],
     );
   }
@@ -697,11 +640,7 @@ class _TeacherAssignmentsScreenState
       ),
       child: const Column(
         children: [
-          Icon(
-            Icons.assignment_turned_in_outlined,
-            color: _muted,
-            size: 42,
-          ),
+          Icon(Icons.assignment_turned_in_outlined, color: _muted, size: 42),
           SizedBox(height: 12),
           Text(
             'No assignments found',
@@ -715,10 +654,7 @@ class _TeacherAssignmentsScreenState
           Text(
             'Try selecting a different status filter.',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              color: _muted,
-              fontSize: 13,
-            ),
+            style: TextStyle(color: _muted, fontSize: 13),
           ),
         ],
       ),
@@ -735,20 +671,12 @@ class _TeacherAssignmentsScreenState
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.info_outline_rounded,
-            color: _green,
-            size: 20,
-          ),
+          Icon(Icons.info_outline_rounded, color: _green, size: 20),
           SizedBox(width: 10),
           Expanded(
             child: Text(
               'Demo mode: assignment statuses are stored only while this screen remains active. No database or server is connected.',
-              style: TextStyle(
-                color: _text,
-                fontSize: 12,
-                height: 1.5,
-              ),
+              style: TextStyle(color: _text, fontSize: 12, height: 1.5),
             ),
           ),
         ],

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'section_title.dart';
 
 class ProgressCard extends StatelessWidget {
@@ -26,9 +27,7 @@ class ProgressCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: appEmerald,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: appGold.withValues(alpha: 0.28),
-        ),
+        border: Border.all(color: appGold.withValues(alpha: 0.28)),
         boxShadow: [
           BoxShadow(
             color: appEmerald.withValues(alpha: 0.14),
@@ -53,11 +52,7 @@ class ProgressCard extends StatelessWidget {
                     color: Colors.white.withValues(alpha: 0.12),
                   ),
                 ),
-                child: Icon(
-                  icon,
-                  color: appGold,
-                  size: 26,
-                ),
+                child: Icon(icon, color: appGold, size: 26),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -132,11 +127,7 @@ class ProgressCard extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              Icon(
-                Icons.auto_awesome_rounded,
-                color: appGold,
-                size: 15,
-              ),
+              Icon(Icons.auto_awesome_rounded, color: appGold, size: 15),
               const SizedBox(width: 7),
               Expanded(
                 child: Text(

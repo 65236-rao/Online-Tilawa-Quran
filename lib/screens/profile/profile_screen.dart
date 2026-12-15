@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+
+import '../../services/backend/backend.dart';
+import '../../services/backend/course_mapper.dart';
 import '../../widgets/progress_card.dart';
 import '../../widgets/section_title.dart';
 
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   final String studentName;
   final String email;
 
@@ -11,6 +14,49 @@ class ProfileScreen extends StatelessWidget {
     this.studentName = 'Quran Student',
     this.email = 'Keep learning, one verse at a time',
   });
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  String get studentName => widget.studentName;
+  String get email => widget.email;
+
+  double _progress = 0;
+  int _courseCount = 0;
+  int _lessonsDone = 0;
+  int _quizzesTaken = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  /// Real numbers from the student's enrollments and quiz results.
+  Future<void> _load() async {
+    if (!backendReady || Backend.instance.uid == null) return;
+    try {
+      final enr = await Backend.instance.enrollments.watchMine().first;
+      final attempts = await Backend.instance.quizzes.myAttempts();
+      var done = 0;
+      var sum = 0.0;
+      for (final e in enr) {
+        done += (e['lessonsCompleted'] as num?)?.toInt() ?? 0;
+        sum += (e['progress'] as num?)?.toDouble() ?? 0.0;
+      }
+      if (!mounted) return;
+      setState(() {
+        _courseCount = enr.length;
+        _lessonsDone = done;
+        _progress = enr.isEmpty
+            ? 0.0
+            : (sum / enr.length).clamp(0.0, 1.0).toDouble();
+        _quizzesTaken = attempts.length;
+      });
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,21 +85,21 @@ class ProfileScreen extends StatelessWidget {
                   subtitle: 'Every small step brings you closer.',
                 ),
                 const SizedBox(height: 14),
-                const ProgressCard(
+                ProgressCard(
                   title: 'Overall progress',
                   subtitle: 'Keep your daily Quran learning consistent.',
-                  progress: 0.65,
+                  progress: _progress,
                   icon: Icons.auto_stories_rounded,
                 ),
                 const SizedBox(height: 24),
                 const SectionTitle(title: 'Learning overview'),
                 const SizedBox(height: 14),
-                const Row(
+                Row(
                   children: [
                     Expanded(
                       child: _StatCard(
                         icon: Icons.menu_book_rounded,
-                        value: '2',
+                        value: '$_courseCount',
                         label: 'Courses',
                       ),
                     ),
@@ -61,16 +107,16 @@ class ProfileScreen extends StatelessWidget {
                     Expanded(
                       child: _StatCard(
                         icon: Icons.check_circle_outline_rounded,
-                        value: '12',
+                        value: '$_lessonsDone',
                         label: 'Lessons done',
                       ),
                     ),
                     SizedBox(width: 12),
                     Expanded(
                       child: _StatCard(
-                        icon: Icons.local_fire_department_rounded,
-                        value: '5 days',
-                        label: 'Learning streak',
+                        icon: Icons.quiz_outlined,
+                        value: '$_quizzesTaken',
+                        label: 'Quizzes taken',
                       ),
                     ),
                   ],
@@ -112,10 +158,7 @@ class ProfileScreen extends StatelessWidget {
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.14),
               shape: BoxShape.circle,
-              border: Border.all(
-                color: appGold,
-                width: 2,
-              ),
+              border: Border.all(color: appGold, width: 2),
             ),
             child: const Icon(
               Icons.person_rounded,
@@ -155,13 +198,8 @@ class ProfileScreen extends StatelessWidget {
             label: const Text('Edit profile'),
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
-              side: BorderSide(
-                color: Colors.white.withValues(alpha: 0.65),
-              ),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 12,
-              ),
+              side: BorderSide(color: Colors.white.withValues(alpha: 0.65)),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
               ),
@@ -183,11 +221,7 @@ class ProfileScreen extends StatelessWidget {
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.wb_twilight_rounded,
-            color: appEmerald,
-            size: 28,
-          ),
+          Icon(Icons.wb_twilight_rounded, color: appEmerald, size: 28),
           SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -204,12 +238,8 @@ class ProfileScreen extends StatelessWidget {
                 SizedBox(height: 6),
                 Text(
                   'Set aside a few quiet minutes today to read, listen, '
-                      'and reflect.',
-                  style: TextStyle(
-                    color: appMuted,
-                    fontSize: 13,
-                    height: 1.5,
-                  ),
+                  'and reflect.',
+                  style: TextStyle(color: appMuted, fontSize: 13, height: 1.5),
                 ),
               ],
             ),
@@ -235,10 +265,7 @@ class _StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       constraints: const BoxConstraints(minHeight: 120),
-      padding: const EdgeInsets.symmetric(
-        horizontal: 8,
-        vertical: 16,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
@@ -262,10 +289,7 @@ class _StatCard extends StatelessWidget {
           Text(
             label,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: appMuted,
-              fontSize: 11,
-            ),
+            style: const TextStyle(color: appMuted, fontSize: 11),
           ),
         ],
       ),

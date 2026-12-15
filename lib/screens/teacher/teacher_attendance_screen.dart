@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/app_brand.dart';
+
+import '../../services/backend/backend.dart';
+import '../../services/backend/course_mapper.dart';
+
 const Color _green = Color(0xFF174D3A);
 const Color _cream = Color(0xFFFAF7EF);
 const Color _text = Color(0xFF26352D);
@@ -13,28 +18,90 @@ class TeacherAttendanceScreen extends StatefulWidget {
       _TeacherAttendanceScreenState();
 }
 
-class _TeacherAttendanceScreenState
-    extends State<TeacherAttendanceScreen> {
-  String _selectedCourse = 'Quran Reading - Level 1';
+class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
+  String _selectedCourse = '';
   DateTime _selectedDate = DateTime.now();
 
-  final List<String> _courses = [
-    'Quran Reading - Level 1',
-    'Tajweed Fundamentals',
-    'Hifz Practice',
-    'Arabic for Beginners',
-  ];
+  // Live data from Firestore (your courses and their enrolled students).
+  Map<String, String> _courseIds = {}; // course title -> Firestore id
+  bool _live = false;
 
-  final List<Map<String, String>> _students = [
-    {'name': 'Ayesha Khan', 'id': 'ST-001'},
-    {'name': 'Muhammad Ali', 'id': 'ST-002'},
-    {'name': 'Fatima Ahmed', 'id': 'ST-003'},
-    {'name': 'Omar Hassan', 'id': 'ST-004'},
-    {'name': 'Maryam Yusuf', 'id': 'ST-005'},
-    {'name': 'Ibrahim Malik', 'id': 'ST-006'},
-    {'name': 'Zainab Noor', 'id': 'ST-007'},
-    {'name': 'Yusuf Abdullah', 'id': 'ST-008'},
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadLive();
+  }
+
+  Future<void> _loadLive() async {
+    if (!backendReady) return;
+    try {
+      final rows = await Backend.instance.courses.watchMine().first;
+      if (rows.isEmpty || !mounted) return;
+      _courseIds = {
+        for (final r in rows) (r['title'] ?? '').toString(): r['id'] as String,
+      };
+      setState(() {
+        _courses
+          ..clear()
+          ..addAll(_courseIds.keys);
+        _selectedCourse = _courses.first;
+        _live = true;
+      });
+      await _loadRoster();
+    } catch (_) {}
+  }
+
+  /// Enrolled students + any attendance already saved for the chosen day.
+  Future<void> _loadRoster() async {
+    final id = _courseIds[_selectedCourse];
+    if (!_live || id == null) return;
+    try {
+      final enrolled = await Backend.instance.enrollments.forCourse(id);
+      final roster = <Map<String, String>>[];
+      for (final e in enrolled) {
+        final sid = e['studentId'] as String;
+        final u = await Backend.instance.users.get(sid);
+        roster.add({'name': (u?['name'] ?? 'Student').toString(), 'id': sid});
+      }
+      final saved = await Backend.instance.attendance.load(id, _selectedDate);
+      if (!mounted) return;
+      setState(() {
+        _students
+          ..clear()
+          ..addAll(roster);
+        _attendance
+          ..clear()
+          ..addAll(saved);
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveAttendance() async {
+    final id = _courseIds[_selectedCourse];
+    String msg;
+    if (!_live || id == null) {
+      msg = 'Sign in as a teacher with at least one course to save attendance.';
+    } else {
+      try {
+        await Backend.instance.attendance.save(
+          id,
+          _selectedDate,
+          Map<String, String>.of(_attendance),
+        );
+        msg = 'Attendance saved.';
+      } catch (_) {
+        msg = 'Could not save attendance. Please try again.';
+      }
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  final List<String> _courses = [];
+
+  final List<Map<String, String>> _students = [];
 
   final Map<String, String> _attendance = {};
 
@@ -90,6 +157,7 @@ class _TeacherAttendanceScreenState
       setState(() {
         _selectedDate = pickedDate;
       });
+      _loadRoster();
     }
   }
 
@@ -142,10 +210,7 @@ class _TeacherAttendanceScreenState
                         const SizedBox(height: 6),
                         const Text(
                           'Mark attendance for your students.',
-                          style: TextStyle(
-                            color: _muted,
-                            fontSize: 13,
-                          ),
+                          style: TextStyle(color: _muted, fontSize: 13),
                         ),
                         const SizedBox(height: 20),
                         _buildCourseSelector(),
@@ -168,10 +233,7 @@ class _TeacherAttendanceScreenState
                             ),
                             TextButton.icon(
                               onPressed: _resetAttendance,
-                              icon: const Icon(
-                                Icons.refresh_rounded,
-                                size: 17,
-                              ),
+                              icon: const Icon(Icons.refresh_rounded, size: 17),
                               label: const Text('Reset'),
                               style: TextButton.styleFrom(
                                 foregroundColor: _green,
@@ -183,6 +245,19 @@ class _TeacherAttendanceScreenState
                         ..._students.map(_buildStudentCard),
                         const SizedBox(height: 12),
                         _buildInfoNote(),
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed: _saveAttendance,
+                            icon: const Icon(Icons.save_rounded),
+                            label: const Text('Save Attendance'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _green,
+                              minimumSize: const Size.fromHeight(50),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -219,7 +294,7 @@ class _TeacherAttendanceScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'NOOR ACADEMY',
+                  AppBrand.academyUpper,
                   style: TextStyle(
                     color: _green,
                     fontWeight: FontWeight.w800,
@@ -230,19 +305,13 @@ class _TeacherAttendanceScreenState
                 SizedBox(height: 4),
                 Text(
                   'Teacher Portal',
-                  style: TextStyle(
-                    color: _muted,
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: _muted, fontSize: 12),
                 ),
               ],
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: const Color(0xFFE8EDE5),
               borderRadius: BorderRadius.circular(30),
@@ -273,11 +342,7 @@ class _TeacherAttendanceScreenState
       child: const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.fact_check_rounded,
-            color: Color(0xFFE9D19A),
-            size: 30,
-          ),
+          Icon(Icons.fact_check_rounded, color: Color(0xFFE9D19A), size: 30),
           SizedBox(height: 14),
           Text(
             'Every lesson counts.',
@@ -309,37 +374,40 @@ class _TeacherAttendanceScreenState
         borderRadius: BorderRadius.circular(15),
         border: Border.all(color: const Color(0xFFEAE6DA)),
       ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: _selectedCourse,
-          isExpanded: true,
-          icon: const Icon(
-            Icons.keyboard_arrow_down_rounded,
-            color: _green,
-          ),
-          style: const TextStyle(
-            color: _text,
-            fontSize: 13,
-          ),
-          items: _courses.map((course) {
-            return DropdownMenuItem<String>(
-              value: course,
+      child: _courses.isEmpty
+          ? const Padding(
+              padding: EdgeInsets.symmetric(vertical: 14),
               child: Text(
-                course,
-                overflow: TextOverflow.ellipsis,
+                'No courses yet. Sign in as a teacher and create or seed a course.',
+                style: TextStyle(color: _muted, fontSize: 13),
               ),
-            );
-          }).toList(),
-          onChanged: (value) {
-            if (value != null) {
-              setState(() {
-                _selectedCourse = value;
-                _attendance.clear();
-              });
-            }
-          },
-        ),
-      ),
+            )
+          : DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: _selectedCourse,
+                isExpanded: true,
+                icon: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: _green,
+                ),
+                style: const TextStyle(color: _text, fontSize: 13),
+                items: _courses.map((course) {
+                  return DropdownMenuItem<String>(
+                    value: course,
+                    child: Text(course, overflow: TextOverflow.ellipsis),
+                  );
+                }).toList(),
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() {
+                      _selectedCourse = value;
+                      _attendance.clear();
+                    });
+                    _loadRoster();
+                  }
+                },
+              ),
+            ),
     );
   }
 
@@ -363,10 +431,7 @@ class _TeacherAttendanceScreenState
                 color: const Color(0xFFE8EDE5),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(
-                Icons.calendar_month_rounded,
-                color: _green,
-              ),
+              child: const Icon(Icons.calendar_month_rounded, color: _green),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -375,10 +440,7 @@ class _TeacherAttendanceScreenState
                 children: [
                   const Text(
                     'Class date',
-                    style: TextStyle(
-                      color: _muted,
-                      fontSize: 11,
-                    ),
+                    style: TextStyle(color: _muted, fontSize: 11),
                   ),
                   const SizedBox(height: 5),
                   Text(
@@ -392,11 +454,7 @@ class _TeacherAttendanceScreenState
                 ],
               ),
             ),
-            const Icon(
-              Icons.edit_calendar_outlined,
-              color: _green,
-              size: 20,
-            ),
+            const Icon(Icons.edit_calendar_outlined, color: _green, size: 20),
           ],
         ),
       ),
@@ -440,17 +498,14 @@ class _TeacherAttendanceScreenState
   }
 
   Widget _buildSummaryCard(
-      String label,
-      int count,
-      Color background,
-      Color foreground,
-      IconData icon,
-      ) {
+    String label,
+    int count,
+    Color background,
+    Color foreground,
+    IconData icon,
+  ) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 10,
-        vertical: 15,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(16),
@@ -487,11 +542,7 @@ class _TeacherAttendanceScreenState
     final name = student['name']!;
     final status = _attendance[studentId];
 
-    final initials = name
-        .split(' ')
-        .map((part) => part[0])
-        .take(2)
-        .join();
+    final initials = name.split(' ').map((part) => part[0]).take(2).join();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -539,10 +590,7 @@ class _TeacherAttendanceScreenState
                     const SizedBox(height: 5),
                     Text(
                       'Student ID: $studentId',
-                      style: const TextStyle(
-                        color: _muted,
-                        fontSize: 11,
-                      ),
+                      style: const TextStyle(color: _muted, fontSize: 11),
                     ),
                   ],
                 ),
@@ -581,10 +629,7 @@ class _TeacherAttendanceScreenState
                   icon: Icons.check_rounded,
                   selected: status == 'Present',
                   selectedColor: _green,
-                  onPressed: () => _markAttendance(
-                    studentId,
-                    'Present',
-                  ),
+                  onPressed: () => _markAttendance(studentId, 'Present'),
                 ),
               ),
               const SizedBox(width: 10),
@@ -594,10 +639,7 @@ class _TeacherAttendanceScreenState
                   icon: Icons.close_rounded,
                   selected: status == 'Absent',
                   selectedColor: const Color(0xFFB94A48),
-                  onPressed: () => _markAttendance(
-                    studentId,
-                    'Absent',
-                  ),
+                  onPressed: () => _markAttendance(studentId, 'Absent'),
                 ),
               ),
             ],
@@ -620,13 +662,10 @@ class _TeacherAttendanceScreenState
       label: Text(label),
       style: OutlinedButton.styleFrom(
         foregroundColor: selected ? Colors.white : selectedColor,
-        backgroundColor:
-        selected ? selectedColor : Colors.transparent,
+        backgroundColor: selected ? selectedColor : Colors.transparent,
         side: BorderSide(color: selectedColor),
         padding: const EdgeInsets.symmetric(vertical: 11),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(11),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
       ),
     );
   }
@@ -641,21 +680,12 @@ class _TeacherAttendanceScreenState
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.info_outline_rounded,
-            color: _green,
-            size: 21,
-          ),
+          Icon(Icons.info_outline_rounded, color: _green, size: 21),
           SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Attendance is stored only in the current screen state. '
-                  'It is not saved to a database.',
-              style: TextStyle(
-                color: _green,
-                fontSize: 12,
-                height: 1.5,
-              ),
+              'Mark each student, then press Save to store the register.',
+              style: TextStyle(color: _green, fontSize: 12, height: 1.5),
             ),
           ),
         ],

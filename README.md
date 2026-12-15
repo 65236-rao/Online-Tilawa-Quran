@@ -1,6 +1,6 @@
-# online_quran_flutter
+# Tilawa Quran App
 
-A new Flutter project.
+Flutter + Firebase. See PROJECT_HANDOFF.md (design, screens, known gaps), BACKEND.md (Firestore setup) and CHANGES.md.
 
 ## Getting Started
 

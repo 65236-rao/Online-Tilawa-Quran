@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/app_brand.dart';
+
+import '../../services/backend/teacher_data.dart';
+
 const Color _green = Color(0xFF174D3A);
 const Color _cream = Color(0xFFFAF7EF);
 const Color _gold = Color(0xFFC99A35);
@@ -10,63 +14,30 @@ class TeacherCoursesScreen extends StatefulWidget {
   const TeacherCoursesScreen({super.key});
 
   @override
-  State<TeacherCoursesScreen> createState() =>
-      _TeacherCoursesScreenState();
+  State<TeacherCoursesScreen> createState() => _TeacherCoursesScreenState();
 }
 
 class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
-  final List<Map<String, dynamic>> _courses = [
-    {
-      'title': 'Quran Reading - Level 1',
-      'category': 'Quran Reading',
-      'students': 24,
-      'progress': 0.75,
-      'lessons': '15 of 20 lessons',
-      'icon': Icons.menu_book_rounded,
-      'color': const Color(0xFFE5EEDF),
-      'description':
-      'Help students improve Quran reading and pronunciation.',
-    },
-    {
-      'title': 'Tajweed Fundamentals',
-      'category': 'Tajweed',
-      'students': 18,
-      'progress': 0.60,
-      'lessons': '12 of 20 lessons',
-      'icon': Icons.record_voice_over_rounded,
-      'color': const Color(0xFFF3E7C9),
-      'description':
-      'Teach the basic rules of Tajweed and Quran recitation.',
-    },
-    {
-      'title': 'Hifz Practice',
-      'category': 'Memorization',
-      'students': 15,
-      'progress': 0.88,
-      'lessons': '22 of 25 lessons',
-      'icon': Icons.auto_stories_rounded,
-      'color': const Color(0xFFE8DDEC),
-      'description':
-      'Help students memorize and revise Quranic verses.',
-    },
-    {
-      'title': 'Arabic for Beginners',
-      'category': 'Arabic',
-      'students': 20,
-      'progress': 0.45,
-      'lessons': '9 of 20 lessons',
-      'icon': Icons.language_rounded,
-      'color': const Color(0xFFDCE7F0),
-      'description':
-      'Introduce Arabic letters, vocabulary, and reading skills.',
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadLive();
+  }
+
+  /// Replaces the sample courses with the teacher's real ones (if any).
+  Future<void> _loadLive() async {
+    final rows = await TeacherData.courses();
+    if (!mounted) return;
+    setState(() => _courses = rows);
+  }
+
+  List<Map<String, dynamic>> _courses = [];
 
   @override
   Widget build(BuildContext context) {
     final totalStudents = _courses.fold<int>(
       0,
-          (total, course) => total + (course['students'] as int),
+      (total, course) => total + (course['students'] as int),
     );
 
     return Scaffold(
@@ -97,10 +68,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
                         const SizedBox(height: 6),
                         const Text(
                           'Manage your classes and track progress.',
-                          style: TextStyle(
-                            color: _muted,
-                            fontSize: 13,
-                          ),
+                          style: TextStyle(color: _muted, fontSize: 13),
                         ),
                         const SizedBox(height: 18),
                         Row(
@@ -125,7 +93,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
                         ),
                         const SizedBox(height: 14),
                         ..._courses.map(
-                              (course) => _buildCourseCard(context, course),
+                          (course) => _buildCourseCard(context, course),
                         ),
                         _buildInfoNote(),
                       ],
@@ -164,7 +132,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'NOOR ACADEMY',
+                  AppBrand.academyUpper,
                   style: TextStyle(
                     color: _green,
                     fontWeight: FontWeight.w800,
@@ -181,10 +149,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: const Color(0xFFE8EDE5),
               borderRadius: BorderRadius.circular(30),
@@ -205,11 +170,12 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
   }
 
   Widget _buildSummary(int totalStudents) {
-    final averageProgress = _courses.fold<double>(
-      0,
+    final averageProgress =
+        _courses.fold<double>(
+          0,
           (sum, course) => sum + (course['progress'] as double),
-    ) /
-        _courses.length;
+        ) /
+        (_courses.isEmpty ? 1 : _courses.length);
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -248,11 +214,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
                   Icons.menu_book_outlined,
                 ),
               ),
-              Container(
-                width: 1,
-                height: 55,
-                color: Colors.white24,
-              ),
+              Container(width: 1, height: 55, color: Colors.white24),
               const SizedBox(width: 16),
               Expanded(
                 child: _buildSummaryItem(
@@ -266,10 +228,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
           const SizedBox(height: 20),
           const Text(
             'Average course progress',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 12,
-            ),
+            style: TextStyle(color: Colors.white70, fontSize: 12),
           ),
           const SizedBox(height: 8),
           Row(
@@ -281,8 +240,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
                     value: averageProgress,
                     minHeight: 7,
                     backgroundColor: Colors.white24,
-                    valueColor:
-                    const AlwaysStoppedAnimation<Color>(_gold),
+                    valueColor: const AlwaysStoppedAnimation<Color>(_gold),
                   ),
                 ),
               ),
@@ -301,11 +259,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
     );
   }
 
-  Widget _buildSummaryItem(
-      String label,
-      String value,
-      IconData icon,
-      ) {
+  Widget _buildSummaryItem(String label, String value, IconData icon) {
     return Row(
       children: [
         Icon(icon, color: const Color(0xFFE9D19A), size: 23),
@@ -325,10 +279,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
               const SizedBox(height: 3),
               Text(
                 label,
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 11,
-                ),
+                style: const TextStyle(color: Colors.white70, fontSize: 11),
               ),
             ],
           ),
@@ -337,10 +288,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
     );
   }
 
-  Widget _buildCourseCard(
-      BuildContext context,
-      Map<String, dynamic> course,
-      ) {
+  Widget _buildCourseCard(BuildContext context, Map<String, dynamic> course) {
     final progress = course['progress'] as double;
 
     return Container(
@@ -399,18 +347,11 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
           const SizedBox(height: 18),
           Row(
             children: [
-              const Icon(
-                Icons.groups_outlined,
-                color: _muted,
-                size: 18,
-              ),
+              const Icon(Icons.groups_outlined, color: _muted, size: 18),
               const SizedBox(width: 7),
               Text(
                 '${course['students']} enrolled students',
-                style: const TextStyle(
-                  color: _muted,
-                  fontSize: 12,
-                ),
+                style: const TextStyle(color: _muted, fontSize: 12),
               ),
               const Spacer(),
               Text(
@@ -438,10 +379,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
           const SizedBox(height: 8),
           Text(
             course['lessons'] as String,
-            style: const TextStyle(
-              color: _muted,
-              fontSize: 11,
-            ),
+            style: const TextStyle(color: _muted, fontSize: 11),
           ),
           const SizedBox(height: 14),
           SizedBox(
@@ -481,12 +419,8 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
           Expanded(
             child: Text(
               'Course details use sample data for this UI preview. '
-                  'No database is connected.',
-              style: TextStyle(
-                color: _green,
-                fontSize: 12,
-                height: 1.5,
-              ),
+              'No database is connected.',
+              style: TextStyle(color: _green, fontSize: 12, height: 1.5),
             ),
           ),
         ],
@@ -494,25 +428,17 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
     );
   }
 
-  void _showCourseDetails(
-      BuildContext context,
-      Map<String, dynamic> course,
-      ) {
+  void _showCourseDetails(BuildContext context, Map<String, dynamic> course) {
     final progress = course['progress'] as double;
 
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: _cream,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(
           course['title'] as String,
-          style: const TextStyle(
-            color: _green,
-            fontWeight: FontWeight.bold,
-          ),
+          style: const TextStyle(color: _green, fontWeight: FontWeight.bold),
         ),
         content: SingleChildScrollView(
           child: Column(
@@ -521,10 +447,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
             children: [
               Text(
                 course['description'] as String,
-                style: const TextStyle(
-                  color: _text,
-                  height: 1.5,
-                ),
+                style: const TextStyle(color: _text, height: 1.5),
               ),
               const SizedBox(height: 16),
               Text(
@@ -537,10 +460,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
               const SizedBox(height: 8),
               Text(
                 'Lessons: ${course['lessons']}',
-                style: const TextStyle(
-                  color: _muted,
-                  fontSize: 12,
-                ),
+                style: const TextStyle(color: _muted, fontSize: 12),
               ),
               const SizedBox(height: 12),
               Text(
@@ -557,8 +477,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
                   value: progress,
                   minHeight: 7,
                   backgroundColor: const Color(0xFFE0E6DD),
-                  valueColor:
-                  const AlwaysStoppedAnimation<Color>(_green),
+                  valueColor: const AlwaysStoppedAnimation<Color>(_green),
                 ),
               ),
             ],
@@ -567,10 +486,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text(
-              'Close',
-              style: TextStyle(color: _green),
-            ),
+            child: const Text('Close', style: TextStyle(color: _green)),
           ),
         ],
       ),

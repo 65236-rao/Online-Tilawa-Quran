@@ -1,121 +1,206 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
-void main() {
+import 'firebase_options.dart';
+import 'screens/courses/courses_screen.dart';
+import 'screens/home/home_screen.dart';
+import 'screens/splash/splash_screen.dart';
+import 'screens/welcome/welcome_screen.dart';
+import 'theme/app_brand.dart';
+import 'theme/app_theme.dart';
+import 'screens/auth/account_screen.dart';
+import 'screens/quran/surah_list_screen.dart';
+import 'screens/teacher/teacher_hub_screen.dart';
+import 'services/auth_service.dart';
+import 'services/backend/backend.dart';
+import 'services/backend/course_mapper.dart';
+import 'services/quran_repository.dart';
+import 'services/recitation_service.dart';
+import 'services/user_state_service.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // A Firebase problem must not stop the whole app from opening.
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } catch (e) {
+    debugPrint('Firebase initialization failed: $e');
+  }
+
+  await UserStateService.instance.init();
+  await RecitationService.instance.init();
+
   runApp(const MyApp());
+
+  // Warm up the Quran data in the background so the Quran tab opens fast.
+  QuranRepository.instance.load().then<void>(
+    (_) {},
+    onError: (Object e) {
+      debugPrint('Quran data preload failed: $e');
+    },
+  );
 }
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
-  // This widget is the root of your application.
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
-      ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      title: AppBrand.fullName,
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      home: const _Root(),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
+enum _Stage { splash, welcome, app }
 
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
+/// Splash -> Welcome (first launch only) -> main app.
+/// Guests can always go straight to the app; signed-in users skip Welcome.
+class _Root extends StatefulWidget {
+  const _Root();
 
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  State<_Root> createState() => _RootState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+class _RootState extends State<_Root> {
+  _Stage _stage = _Stage.splash;
 
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
+  void _afterSplash() {
+    final seen =
+        UserStateService.instance.welcomeSeen ||
+        AuthService.instance.currentUser != null;
+    setState(() => _stage = seen ? _Stage.app : _Stage.welcome);
+  }
+
+  void _enterApp() {
+    UserStateService.instance.setWelcomeSeen();
+    setState(() => _stage = _Stage.app);
   }
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
+    switch (_stage) {
+      case _Stage.splash:
+        return SplashScreen(onDone: _afterSplash);
+      case _Stage.welcome:
+        return WelcomeScreen(onEnterApp: _enterApp);
+      case _Stage.app:
+        return const MainShell();
+    }
+  }
+}
+
+/// Bottom-navigation shell that connects all screens.
+class MainShell extends StatefulWidget {
+  const MainShell({super.key});
+
+  @override
+  State<MainShell> createState() => _MainShellState();
+}
+
+/// Run with `--dart-define=SHOW_TEACHER=true` to show the Teacher tab to
+/// everyone (handy for demos). Normally only teacher/admin accounts see it.
+const bool kShowTeacherToAll = bool.fromEnvironment('SHOW_TEACHER');
+
+class _MainShellState extends State<MainShell> {
+  int _index = 0;
+  bool _isTeacher = kShowTeacherToAll;
+  StreamSubscription<User?>? _authSub;
+
+  late final Widget _home = HomeScreen(
+    onOpenQuranTab: () => setState(() => _index = 1),
+    onOpenCoursesTab: () => setState(() => _index = 2),
+  );
+  final Widget _quran = const SurahListScreen();
+  final Widget _courses = const CoursesScreen();
+  final Widget _teacher = const TeacherHubScreen();
+  final Widget _account = const AccountScreen();
+
+  @override
+  void initState() {
+    super.initState();
+    _authSub = AuthService.instance.userChanges.listen(_refreshRole);
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
+
+  /// Reads the signed-in user's role from Firestore (users/{uid}.role).
+  Future<void> _refreshRole(User? user) async {
+    var teacher = kShowTeacherToAll;
+    if (!teacher && user != null && backendReady) {
+      try {
+        final role = await Backend.instance.users.myRole();
+        teacher = role == 'teacher' || role == 'admin';
+      } catch (_) {}
+    }
+    if (!mounted || teacher == _isTeacher) return;
+    setState(() {
+      _isTeacher = teacher;
+      if (_index >= _pageCount) _index = _pageCount - 1;
+    });
+  }
+
+  int get _pageCount => _isTeacher ? 5 : 4;
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = <Widget>[
+      _home,
+      _quran,
+      _courses,
+      if (_isTeacher) _teacher,
+      _account,
+    ];
+    final index = _index.clamp(0, pages.length - 1).toInt();
+
     return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
+      // IndexedStack keeps each tab's state when switching tabs.
+      body: IndexedStack(index: index, children: pages),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: index,
+        onDestinationSelected: (i) => setState(() => _index = i),
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'Home',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.auto_stories_outlined),
+            selectedIcon: Icon(Icons.auto_stories),
+            label: 'Quran',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.menu_book_outlined),
+            selectedIcon: Icon(Icons.menu_book),
+            label: 'Courses',
+          ),
+          if (_isTeacher)
+            const NavigationDestination(
+              icon: Icon(Icons.school_outlined),
+              selectedIcon: Icon(Icons.school),
+              label: 'Teacher',
             ),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
+          const NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            selectedIcon: Icon(Icons.person),
+            label: 'Profile',
+          ),
+        ],
       ),
     );
   }

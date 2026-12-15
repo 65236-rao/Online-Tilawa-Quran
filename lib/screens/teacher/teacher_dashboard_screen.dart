@@ -1,56 +1,127 @@
-
 import 'package:flutter/material.dart';
 
-const Color teacherGreen = Color(0xFF174D3A);
-const Color teacherCream = Color(0xFFFAF7EF);
-const Color teacherGold = Color(0xFFC99A35);
+import '../../theme/app_brand.dart';
+
+import '../../services/backend/teacher_data.dart';
+import 'teacher_course_manager_screen.dart';
+
+const Color teacherGreen = Color(0xFF0B563F);
+const Color teacherCream = Color(0xFFF6F3E9);
+const Color teacherGold = Color(0xFFD8B85E);
 const Color teacherText = Color(0xFF26352D);
 const Color teacherMuted = Color(0xFF78847B);
 
-class TeacherDashboardScreen extends StatelessWidget {
+class TeacherDashboardScreen extends StatefulWidget {
   const TeacherDashboardScreen({super.key});
 
-  static const List<Map<String, String>> todayClasses = [
-    {
-      'title': 'Quran Reading - Level 1',
-      'time': '09:00 AM - 09:45 AM',
-      'students': '12 students',
-      'icon': 'book',
-    },
-    {
-      'title': 'Tajweed Fundamentals',
-      'time': '11:00 AM - 11:45 AM',
-      'students': '8 students',
-      'icon': 'school',
-    },
-    {
-      'title': 'Hifz Practice',
-      'time': '02:00 PM - 02:45 PM',
-      'students': '10 students',
-      'icon': 'menu_book',
-    },
-  ];
+  @override
+  State<TeacherDashboardScreen> createState() => _TeacherDashboardScreenState();
+}
 
-  static const List<Map<String, String>> recentActivities = [
-    {
-      'title': 'Assignment submitted',
-      'subtitle': 'Ayesha Khan submitted Tajweed Practice',
-      'time': '10 minutes ago',
-      'icon': 'assignment',
-    },
-    {
-      'title': 'Student progress updated',
-      'subtitle': 'Muhammad Ali completed a lesson',
-      'time': '35 minutes ago',
-      'icon': 'trending_up',
-    },
-    {
-      'title': 'New class scheduled',
-      'subtitle': 'Quran Reading - Level 1',
-      'time': '1 hour ago',
-      'icon': 'event',
-    },
-  ];
+class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
+  String _name = '';
+  int _students = 0;
+  int _courses = 0;
+  int _pending = 0;
+  int _quizzes = 0;
+  List<Map<String, String>> _classes = [];
+  List<Map<String, String>> _activities = [];
+  List<Map<String, dynamic>> _studentRows = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final o = await TeacherData.overview();
+    final studentRows = await TeacherData.students();
+    if (!mounted) return;
+    setState(() {
+      _name = o['name'] as String;
+      _students = o['students'] as int;
+      _courses = o['courses'] as int;
+      _pending = o['pending'] as int;
+      _quizzes = o['quizzes'] as int;
+      _classes = o['classes'] as List<Map<String, String>>;
+      _activities = o['activities'] as List<Map<String, String>>;
+      _studentRows = studentRows;
+    });
+  }
+
+  Widget _buildStudentProgress() {
+    if (_studentRows.isEmpty) return _emptyNote('No enrolled students yet.');
+    final rows = _studentRows.take(6).toList();
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFEAE6DA)),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < rows.length; i++)
+            Padding(
+              padding: EdgeInsets.only(bottom: i == rows.length - 1 ? 0 : 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${rows[i]['name']}',
+                          style: const TextStyle(
+                            color: teacherText,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${(((rows[i]['progress'] as num?) ?? 0) * 100).round()}%',
+                        style: const TextStyle(
+                          color: teacherGreen,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${rows[i]['course']}',
+                    style: const TextStyle(color: teacherMuted, fontSize: 11),
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: ((rows[i]['progress'] as num?) ?? 0)
+                          .toDouble()
+                          .clamp(0.0, 1.0)
+                          .toDouble(),
+                      minHeight: 8,
+                      color: teacherGreen,
+                      backgroundColor: const Color(0xFFEAE6DA),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyNote(String text) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Text(
+      text,
+      style: const TextStyle(color: teacherMuted, fontSize: 13),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -77,18 +148,31 @@ class TeacherDashboardScreen extends StatelessWidget {
                   _buildStatistics(),
                   const SizedBox(height: 28),
                   const _SectionHeading(
-                    title: "Today's Classes",
-                    subtitle: 'Your scheduled teaching sessions',
+                    title: 'Your Courses',
+                    subtitle: 'The courses you are teaching',
                   ),
                   const SizedBox(height: 14),
-                  ...todayClasses.map(_buildClassCard),
+                  if (_classes.isEmpty)
+                    _emptyNote(
+                      'No courses yet. Create or seed a course first.',
+                    ),
+                  ..._classes.map(_buildClassCard),
+                  const SizedBox(height: 28),
+                  const _SectionHeading(
+                    title: 'Student Progress',
+                    subtitle: 'How your students are doing',
+                  ),
+                  const SizedBox(height: 14),
+                  _buildStudentProgress(),
                   const SizedBox(height: 28),
                   const _SectionHeading(
                     title: 'Recent Activity',
                     subtitle: 'The latest updates from your students',
                   ),
                   const SizedBox(height: 14),
-                  _buildRecentActivity(),
+                  _activities.isEmpty
+                      ? _emptyNote('No activity yet.')
+                      : _buildRecentActivity(),
                   const SizedBox(height: 24),
                   _buildFooter(),
                 ],
@@ -122,7 +206,7 @@ class TeacherDashboardScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'NOOR ACADEMY',
+                AppBrand.academyUpper,
                 style: TextStyle(
                   color: teacherGreen,
                   fontSize: 15,
@@ -142,9 +226,7 @@ class TeacherDashboardScreen extends StatelessWidget {
           tooltip: 'Notifications',
           onPressed: () {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('You are all caught up!'),
-              ),
+              const SnackBar(content: Text('You are all caught up!')),
             );
           },
           icon: const Icon(
@@ -155,10 +237,7 @@ class TeacherDashboardScreen extends StatelessWidget {
         ),
         CircleAvatar(
           backgroundColor: teacherGreen.withValues(alpha: 0.12),
-          child: const Icon(
-            Icons.person_outline_rounded,
-            color: teacherGreen,
-          ),
+          child: const Icon(Icons.person_outline_rounded, color: teacherGreen),
         ),
       ],
     );
@@ -215,15 +294,12 @@ class TeacherDashboardScreen extends StatelessWidget {
               const SizedBox(height: 18),
               const Text(
                 'Assalamu Alaikum,',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 15,
-                ),
+                style: TextStyle(color: Colors.white70, fontSize: 15),
               ),
               const SizedBox(height: 5),
-              const Text(
-                'Ustadh Abdullah 👋',
-                style: TextStyle(
+              Text(
+                _name.isEmpty ? 'Teacher 👋' : '$_name 👋',
+                style: const TextStyle(
                   color: Colors.white,
                   fontSize: 27,
                   fontWeight: FontWeight.bold,
@@ -250,10 +326,7 @@ class TeacherDashboardScreen extends StatelessWidget {
                   Expanded(
                     child: Text(
                       _todayDate(),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                      ),
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
                     ),
                   ),
                 ],
@@ -275,30 +348,30 @@ class TeacherDashboardScreen extends StatelessWidget {
         final items = [
           _StatData(
             title: 'Students',
-            value: '30',
+            value: '$_students',
             detail: 'Enrolled learners',
             icon: Icons.groups_2_outlined,
             color: teacherGreen,
           ),
           _StatData(
             title: 'Active Courses',
-            value: '4',
+            value: '$_courses',
             detail: 'Currently teaching',
             icon: Icons.menu_book_rounded,
             color: const Color(0xFFB48627),
           ),
           _StatData(
             title: 'Assignments',
-            value: '5',
+            value: '$_pending',
             detail: 'Awaiting review',
             icon: Icons.assignment_outlined,
             color: const Color(0xFF5274A0),
           ),
           _StatData(
-            title: 'Classes Today',
-            value: '3',
-            detail: 'Scheduled sessions',
-            icon: Icons.calendar_month_outlined,
+            title: 'Quizzes',
+            value: '$_quizzes',
+            detail: 'Created by you',
+            icon: Icons.quiz_outlined,
             color: const Color(0xFF8B6850),
           ),
         ];
@@ -359,10 +432,7 @@ class TeacherDashboardScreen extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   item['time']!,
-                  style: const TextStyle(
-                    color: teacherMuted,
-                    fontSize: 12,
-                  ),
+                  style: const TextStyle(color: teacherMuted, fontSize: 12),
                 ),
                 const SizedBox(height: 5),
                 Text(
@@ -376,32 +446,29 @@ class TeacherDashboardScreen extends StatelessWidget {
               ],
             ),
           ),
-          IconButton(
-            tooltip: 'Class details',
-            onPressed: () {
-              // Show a class summary in this frontend demo.
-              _showClassDetails(
-                item['title']!,
-                item['time']!,
-                item['students']!,
-              );
-            },
-            icon: const Icon(
-              Icons.arrow_forward_ios_rounded,
-              color: teacherGreen,
-              size: 17,
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: teacherGreen,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(0, 38),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const TeacherCourseManagerScreen(),
+              ),
+            ),
+            child: const Text('Manage'),
           ),
         ],
       ),
     );
   }
 
-  void _showClassDetails(
-      String title,
-      String time,
-      String students,
-      ) {
+  void _showClassDetails(String title, String time, String students) {
     // The dialog is shown using the current dashboard context
     // through the callback supplied by the class card.
   }
@@ -415,9 +482,9 @@ class TeacherDashboardScreen extends StatelessWidget {
         border: Border.all(color: const Color(0xFFEAE6DA)),
       ),
       child: Column(
-        children: recentActivities.asMap().entries.map((entry) {
+        children: _activities.asMap().entries.map((entry) {
           final item = entry.value;
-          final isLast = entry.key == recentActivities.length - 1;
+          final isLast = entry.key == _activities.length - 1;
 
           final icon = switch (item['icon']) {
             'trending_up' => Icons.trending_up_rounded,
@@ -487,10 +554,7 @@ class TeacherDashboardScreen extends StatelessWidget {
         padding: EdgeInsets.symmetric(vertical: 8),
         child: Text(
           'Made with care for Quran education',
-          style: TextStyle(
-            color: teacherMuted,
-            fontSize: 11,
-          ),
+          style: TextStyle(color: teacherMuted, fontSize: 11),
         ),
       ),
     );
@@ -521,10 +585,7 @@ class _SectionHeading extends StatelessWidget {
   final String title;
   final String subtitle;
 
-  const _SectionHeading({
-    required this.title,
-    required this.subtitle,
-  });
+  const _SectionHeading({required this.title, required this.subtitle});
 
   @override
   Widget build(BuildContext context) {
@@ -542,10 +603,7 @@ class _SectionHeading extends StatelessWidget {
         const SizedBox(height: 5),
         Text(
           subtitle,
-          style: const TextStyle(
-            color: teacherMuted,
-            fontSize: 12,
-          ),
+          style: const TextStyle(color: teacherMuted, fontSize: 12),
         ),
       ],
     );
@@ -615,10 +673,7 @@ class _StatisticsCard extends StatelessWidget {
           const SizedBox(height: 5),
           Text(
             data.detail,
-            style: const TextStyle(
-              color: teacherMuted,
-              fontSize: 10,
-            ),
+            style: const TextStyle(color: teacherMuted, fontSize: 10),
           ),
         ],
       ),

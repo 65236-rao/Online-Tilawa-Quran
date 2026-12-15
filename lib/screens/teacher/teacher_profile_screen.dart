@@ -1,5 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/app_brand.dart';
+
+import '../../services/auth_service.dart';
+import '../../services/backend/backend.dart';
+import '../../services/backend/course_mapper.dart';
+import '../../services/backend/teacher_data.dart';
+
 const Color _green = Color(0xFF174D3A);
 const Color _cream = Color(0xFFFAF7EF);
 const Color _gold = Color(0xFFC99A35);
@@ -10,35 +17,79 @@ class TeacherProfileScreen extends StatefulWidget {
   const TeacherProfileScreen({super.key});
 
   @override
-  State<TeacherProfileScreen> createState() =>
-      _TeacherProfileScreenState();
+  State<TeacherProfileScreen> createState() => _TeacherProfileScreenState();
 }
 
 class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
-  String _name = 'Muhammad Tayyab';
-  String _email = 'teacher@nooracademy.com';
-  String _phone = '+92 300 1234567';
-  String _qualification = 'M.A. Islamic Studies';
-  String _experience = '5 years';
-  String _bio =
-      'Dedicated Quran teacher helping students improve recitation, '
-      'understand Tajweed, and build a consistent connection with the Quran.';
+  String _name = '';
+  String _email = '';
+  String _phone = '';
+  String _qualification = '';
+  String _experience = '';
+  String _bio = '';
+  List<String> _subjects = [];
+  int _studentCount = 0;
+  int _courseCount = 0;
 
-  final List<String> _subjects = [
-    'Quran Reading',
-    'Tajweed',
-    'Hifz',
-    'Arabic Basics',
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  /// Loads the profile saved in Firestore (users/{uid}) plus live counts.
+  Future<void> _load() async {
+    final authUser = AuthService.instance.currentUser;
+    if (authUser == null || !backendReady) return;
+    Map<String, dynamic>? doc;
+    try {
+      doc = await Backend.instance.users.get(authUser.uid);
+    } catch (_) {}
+    final o = await TeacherData.overview();
+    if (!mounted) return;
+    String f(String k) => (doc?[k] ?? '').toString();
+    setState(() {
+      _name = f('name').isNotEmpty ? f('name') : (authUser.displayName ?? '');
+      _email = f('contactEmail').isNotEmpty
+          ? f('contactEmail')
+          : (authUser.email ?? '');
+      _phone = f('phone');
+      _qualification = f('qualification');
+      _experience = f('experience');
+      _bio = f('bio');
+      _subjects = (o['subjects'] as List).cast<String>();
+      _studentCount = o['students'] as int;
+      _courseCount = o['courses'] as int;
+    });
+  }
+
+  Future<void> _saveProfile() async {
+    if (!backendReady || Backend.instance.uid == null) return;
+    try {
+      await Backend.instance.users.updateProfile({
+        'name': _name,
+        'contactEmail': _email,
+        'phone': _phone,
+        'qualification': _qualification,
+        'experience': _experience,
+        'bio': _bio,
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save to the server. Please try again.'),
+        ),
+      );
+    }
+  }
 
   Future<void> _editProfile() async {
     final nameController = TextEditingController(text: _name);
     final emailController = TextEditingController(text: _email);
     final phoneController = TextEditingController(text: _phone);
-    final qualificationController =
-    TextEditingController(text: _qualification);
-    final experienceController =
-    TextEditingController(text: _experience);
+    final qualificationController = TextEditingController(text: _qualification);
+    final experienceController = TextEditingController(text: _experience);
     final bioController = TextEditingController(text: _bio);
 
     final formKey = GlobalKey<FormState>();
@@ -53,10 +104,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
           ),
           title: const Text(
             'Edit Teacher Profile',
-            style: TextStyle(
-              color: _green,
-              fontWeight: FontWeight.bold,
-            ),
+            style: TextStyle(color: _green, fontWeight: FontWeight.bold),
           ),
           content: SizedBox(
             width: 420,
@@ -115,10 +163,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text(
-                'Cancel',
-                style: TextStyle(color: _muted),
-              ),
+              child: const Text('Cancel', style: TextStyle(color: _muted)),
             ),
             ElevatedButton(
               onPressed: () {
@@ -157,6 +202,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
         _experience = experienceController.text.trim();
         _bio = bioController.text.trim();
       });
+      _saveProfile();
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -188,8 +234,9 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
         controller: controller,
         keyboardType: keyboardType,
         maxLines: maxLines,
-        validator: validator ??
-                (value) {
+        validator:
+            validator ??
+            (value) {
               if (value == null || value.trim().isEmpty) {
                 return 'Please enter $label';
               }
@@ -245,7 +292,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
                         const SizedBox(height: 25),
                         _buildSectionHeading(
                           'Teaching Subjects',
-                          'Areas you teach at Noor Academy',
+                          'Areas you teach at ${AppBrand.academy}',
                         ),
                         const SizedBox(height: 14),
                         _buildSubjects(),
@@ -284,9 +331,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(
-          bottom: BorderSide(color: Color(0xFFE9E8DF)),
-        ),
+        border: Border(bottom: BorderSide(color: Color(0xFFE9E8DF))),
       ),
       child: Row(
         children: [
@@ -309,7 +354,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Noor Academy',
+                  AppBrand.academy,
                   style: TextStyle(
                     color: _green,
                     fontWeight: FontWeight.bold,
@@ -330,10 +375,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 11,
-              vertical: 7,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
             decoration: BoxDecoration(
               color: _cream,
               borderRadius: BorderRadius.circular(20),
@@ -370,11 +412,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
               shape: BoxShape.circle,
               border: Border.all(color: _gold, width: 3),
             ),
-            child: const Icon(
-              Icons.person_rounded,
-              color: _green,
-              size: 55,
-            ),
+            child: const Icon(Icons.person_rounded, color: _green, size: 55),
           ),
           const SizedBox(height: 15),
           Text(
@@ -397,25 +435,16 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
           ),
           const SizedBox(height: 14),
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 8,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.18),
-              ),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
             ),
             child: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.verified_rounded,
-                  color: _gold,
-                  size: 17,
-                ),
+                Icon(Icons.verified_rounded, color: _gold, size: 17),
                 SizedBox(width: 7),
                 Text(
                   'Teacher Account',
@@ -446,13 +475,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
           ),
         ),
         const SizedBox(height: 4),
-        Text(
-          subtitle,
-          style: const TextStyle(
-            color: _muted,
-            fontSize: 12,
-          ),
-        ),
+        Text(subtitle, style: const TextStyle(color: _muted, fontSize: 12)),
       ],
     );
   }
@@ -467,23 +490,11 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
       ),
       child: Column(
         children: [
-          _buildInfoRow(
-            Icons.email_outlined,
-            'Email address',
-            _email,
-          ),
+          _buildInfoRow(Icons.email_outlined, 'Email address', _email),
           const Divider(height: 25, color: Color(0xFFECE9DF)),
-          _buildInfoRow(
-            Icons.phone_outlined,
-            'Phone number',
-            _phone,
-          ),
+          _buildInfoRow(Icons.phone_outlined, 'Phone number', _phone),
           const Divider(height: 25, color: Color(0xFFECE9DF)),
-          _buildInfoRow(
-            Icons.school_outlined,
-            'Qualification',
-            _qualification,
-          ),
+          _buildInfoRow(Icons.school_outlined, 'Qualification', _qualification),
           const Divider(height: 25, color: Color(0xFFECE9DF)),
           _buildInfoRow(
             Icons.workspace_premium_outlined,
@@ -495,11 +506,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
     );
   }
 
-  Widget _buildInfoRow(
-      IconData icon,
-      String label,
-      String value,
-      ) {
+  Widget _buildInfoRow(IconData icon, String label, String value) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -517,13 +524,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  color: _muted,
-                  fontSize: 12,
-                ),
-              ),
+              Text(label, style: const TextStyle(color: _muted, fontSize: 12)),
               const SizedBox(height: 5),
               Text(
                 value,
@@ -546,10 +547,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
       runSpacing: 10,
       children: _subjects.map((subject) {
         return Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 11,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(13),
@@ -558,11 +556,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.check_circle_rounded,
-                color: _green,
-                size: 17,
-              ),
+              const Icon(Icons.check_circle_rounded, color: _green, size: 17),
               const SizedBox(width: 7),
               Text(
                 subject,
@@ -590,17 +584,17 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
         final stats = [
           {
             'label': 'Students',
-            'value': '48',
+            'value': '$_studentCount',
             'icon': Icons.people_alt_rounded,
           },
           {
             'label': 'Courses',
-            'value': '4',
+            'value': '$_courseCount',
             'icon': Icons.menu_book_rounded,
           },
           {
             'label': 'Experience',
-            'value': _experience,
+            'value': _experience.isEmpty ? '-' : _experience,
             'icon': Icons.workspace_premium_rounded,
           },
         ];
@@ -620,11 +614,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    stat['icon'] as IconData,
-                    color: _green,
-                    size: 22,
-                  ),
+                  Icon(stat['icon'] as IconData, color: _green, size: 22),
                   const SizedBox(height: 12),
                   Text(
                     stat['value'] as String,
@@ -637,10 +627,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
                   const SizedBox(height: 4),
                   Text(
                     stat['label'] as String,
-                    style: const TextStyle(
-                      color: _muted,
-                      fontSize: 11,
-                    ),
+                    style: const TextStyle(color: _muted, fontSize: 11),
                   ),
                 ],
               ),
@@ -663,20 +650,12 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.format_quote_rounded,
-            color: _gold,
-            size: 28,
-          ),
+          const Icon(Icons.format_quote_rounded, color: _gold, size: 28),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               _bio,
-              style: const TextStyle(
-                color: _text,
-                fontSize: 13,
-                height: 1.7,
-              ),
+              style: const TextStyle(color: _text, fontSize: 13, height: 1.7),
             ),
           ),
         ],
@@ -713,20 +692,12 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.info_outline_rounded,
-            color: _green,
-            size: 20,
-          ),
+          Icon(Icons.info_outline_rounded, color: _green, size: 20),
           SizedBox(width: 10),
           Expanded(
             child: Text(
               'Demo mode: profile edits are temporary and remain only in this screen state. Authentication and database storage are not connected.',
-              style: TextStyle(
-                color: _text,
-                fontSize: 12,
-                height: 1.5,
-              ),
+              style: TextStyle(color: _text, fontSize: 12, height: 1.5),
             ),
           ),
         ],

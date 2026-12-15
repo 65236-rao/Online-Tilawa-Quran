@@ -1,0 +1,110 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function myRole() {
+      return get(/databases/$(database)/documents/users/$(uid())).data.role;
+    }
+    function isTeacher() { return signedIn() && myRole() in ['teacher', 'admin']; }
+    function isAdmin() { return signedIn() && myRole() == 'admin'; }
+
+    // ---- Users ----
+    match /users/{userId} {
+      allow read: if signedIn() && (uid() == userId || isTeacher());
+      // New users can only create themselves as 'student'
+      allow create: if signedIn() && uid() == userId
+                    && request.resource.data.role == 'student';
+      // Users can edit their profile but never their own role
+      allow update: if signedIn() && ((uid() == userId
+                    && request.resource.data.role == resource.data.role) || isAdmin());
+      allow delete: if signedIn() && (uid() == userId || isAdmin());
+
+      // Synced bookmarks / last-read / settings
+      match /state/{doc} {
+        allow read, write: if signedIn() && uid() == userId;
+      }
+    }
+
+    // ---- Courses ----
+    match /courses/{courseId} {
+      allow read: if resource.data.published == true || isTeacher();
+      allow create: if isTeacher() && request.resource.data.teacherId == uid();
+      allow update: if isAdmin() ||
+                    (isTeacher() && resource.data.teacherId == uid())
+                    // Enroll / leave may only add or remove one student
+                    || (signedIn()
+                        && request.resource.data.diff(resource.data)
+                             .affectedKeys().hasOnly(['studentCount'])
+                        && (request.resource.data.studentCount ==
+                              resource.data.studentCount + 1
+                            || request.resource.data.studentCount ==
+                              resource.data.studentCount - 1));
+      allow delete: if isAdmin() ||
+                    (isTeacher() && resource.data.teacherId == uid());
+
+      match /lessons/{lessonId} {
+        allow read: if true;
+        allow write: if isTeacher() &&
+          get(/databases/$(database)/documents/courses/$(courseId)).data.teacherId == uid()
+          || isAdmin();
+      }
+    }
+
+    // ---- Enrollments (doc id: courseId_studentId) ----
+    match /enrollments/{id} {
+      allow read: if signedIn() && (resource == null || resource.data.studentId == uid() || isTeacher());
+      allow create: if signedIn() && request.resource.data.studentId == uid()
+                    && id == request.resource.data.courseId + '_' + uid();
+      allow update: if isTeacher() || (signedIn() && resource.data.studentId == uid());
+      allow delete: if signedIn() && (resource.data.studentId == uid() || isAdmin());
+    }
+
+    // ---- Assignments ----
+    match /assignments/{id} {
+      allow read: if signedIn();
+      allow create: if isTeacher() && request.resource.data.teacherId == uid();
+      allow update, delete: if isAdmin() ||
+                    (isTeacher() && resource.data.teacherId == uid());
+
+      match /submissions/{studentId} {
+        allow read: if signedIn() && (uid() == studentId || isTeacher());
+        // Students submit work but can never set their own grade/feedback.
+        allow create: if signedIn() && uid() == studentId
+                      && !('grade' in request.resource.data)
+                      && !('feedback' in request.resource.data);
+        allow update: if isTeacher() || (signedIn() && uid() == studentId
+                      && !request.resource.data.diff(resource.data)
+                           .affectedKeys().hasAny(['grade', 'feedback']));
+        allow delete: if isTeacher();
+      }
+    }
+
+    // ---- Attendance (doc id: courseId_yyyyMMdd) ----
+    match /attendance/{id} {
+      allow read: if isTeacher();
+      allow write: if isTeacher();
+    }
+
+    // ---- Quizzes ----
+    match /quizzes/{id} {
+      allow read: if signedIn();
+      allow create: if isTeacher() && request.resource.data.teacherId == uid();
+      allow update, delete: if isAdmin() ||
+                    (isTeacher() && resource.data.teacherId == uid());
+    }
+
+    // ---- Quiz attempts (doc id: quizId_studentId) ----
+    match /quizAttempts/{id} {
+      allow read: if signedIn() && (resource == null || resource.data.studentId == uid() || isTeacher());
+      allow create, update: if signedIn()
+                    && request.resource.data.studentId == uid()
+                    && id == request.resource.data.quizId + '_' + uid();
+      allow delete: if signedIn() && (resource.data.studentId == uid() || isAdmin());
+    }
+
+    // everything else denied
+    match /{document=**} { allow read, write: if false; }
+  }
+}

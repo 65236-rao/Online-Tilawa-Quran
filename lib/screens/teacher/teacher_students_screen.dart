@@ -1,5 +1,8 @@
-
 import 'package:flutter/material.dart';
+
+import '../../theme/app_brand.dart';
+
+import '../../services/backend/teacher_data.dart';
 
 const Color _green = Color(0xFF174D3A);
 const Color _cream = Color(0xFFFAF7EF);
@@ -11,72 +14,27 @@ class TeacherStudentsScreen extends StatefulWidget {
   const TeacherStudentsScreen({super.key});
 
   @override
-  State<TeacherStudentsScreen> createState() =>
-      _TeacherStudentsScreenState();
+  State<TeacherStudentsScreen> createState() => _TeacherStudentsScreenState();
 }
 
 class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
-  final List<Map<String, dynamic>> _students = [
-    {
-      'name': 'Ayesha Khan',
-      'course': 'Quran Reading - Level 1',
-      'progress': 0.85,
-      'lessons': '17 of 20 lessons',
-      'color': const Color(0xFFE8D9C6),
-    },
-    {
-      'name': 'Muhammad Ali',
-      'course': 'Tajweed Fundamentals',
-      'progress': 0.70,
-      'lessons': '14 of 20 lessons',
-      'color': const Color(0xFFD9E7D9),
-    },
-    {
-      'name': 'Fatima Ahmed',
-      'course': 'Hifz Practice',
-      'progress': 0.92,
-      'lessons': '23 of 25 lessons',
-      'color': const Color(0xFFF0E1B9),
-    },
-    {
-      'name': 'Omar Hassan',
-      'course': 'Quran Reading - Level 1',
-      'progress': 0.45,
-      'lessons': '9 of 20 lessons',
-      'color': const Color(0xFFDCE4EF),
-    },
-    {
-      'name': 'Maryam Yusuf',
-      'course': 'Arabic for Beginners',
-      'progress': 0.60,
-      'lessons': '12 of 20 lessons',
-      'color': const Color(0xFFEADBEA),
-    },
-    {
-      'name': 'Ibrahim Malik',
-      'course': 'Tajweed Fundamentals',
-      'progress': 0.30,
-      'lessons': '6 of 20 lessons',
-      'color': const Color(0xFFF0DAD1),
-    },
-    {
-      'name': 'Zainab Noor',
-      'course': 'Hifz Practice',
-      'progress': 0.78,
-      'lessons': '19 of 25 lessons',
-      'color': const Color(0xFFD9E7D9),
-    },
-    {
-      'name': 'Yusuf Abdullah',
-      'course': 'Arabic for Beginners',
-      'progress': 0.55,
-      'lessons': '11 of 20 lessons',
-      'color': const Color(0xFFE8D9C6),
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadLive();
+  }
+
+  /// Replaces the sample students with real enrollments (if any).
+  Future<void> _loadLive() async {
+    final rows = await TeacherData.students();
+    if (!mounted) return;
+    setState(() => _students = rows);
+  }
+
+  List<Map<String, dynamic>> _students = [];
 
   @override
   void dispose() {
@@ -186,7 +144,7 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'NOOR ACADEMY',
+                  AppBrand.academyUpper,
                   style: TextStyle(
                     color: _green,
                     fontWeight: FontWeight.w800,
@@ -203,10 +161,7 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: const Color(0xFFE8EDE5),
               borderRadius: BorderRadius.circular(30),
@@ -227,11 +182,12 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
   }
 
   Widget _buildSummary() {
-    final averageProgress = _students.fold<double>(
-      0,
+    final averageProgress =
+        _students.fold<double>(
+          0,
           (sum, student) => sum + (student['progress'] as double),
-    ) /
-        _students.length;
+        ) /
+        (_students.isEmpty ? 1 : _students.length);
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -261,10 +217,7 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
                 const SizedBox(height: 5),
                 const Text(
                   'Sample enrolled students',
-                  style: TextStyle(
-                    color: Color(0xFFE2EADF),
-                    fontSize: 11,
-                  ),
+                  style: TextStyle(color: Color(0xFFE2EADF), fontSize: 11),
                 ),
               ],
             ),
@@ -319,13 +272,13 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
         suffixIcon: _searchQuery.isEmpty
             ? null
             : IconButton(
-          tooltip: 'Clear search',
-          onPressed: () {
-            _searchController.clear();
-            setState(() => _searchQuery = '');
-          },
-          icon: const Icon(Icons.close_rounded),
-        ),
+                tooltip: 'Clear search',
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _searchQuery = '');
+                },
+                icon: const Icon(Icons.close_rounded),
+              ),
         filled: true,
         fillColor: Colors.white,
         contentPadding: const EdgeInsets.symmetric(vertical: 15),
@@ -349,11 +302,7 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
     final progress = student['progress'] as double;
     final name = student['name'] as String;
     final course = student['course'] as String;
-    final initials = name
-        .split(' ')
-        .map((part) => part[0])
-        .take(2)
-        .join();
+    final initials = name.split(' ').map((part) => part[0]).take(2).join();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -499,10 +448,7 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
           ),
           title: Text(
             student['name'] as String,
-            style: const TextStyle(
-              color: _green,
-              fontWeight: FontWeight.bold,
-            ),
+            style: const TextStyle(color: _green, fontWeight: FontWeight.bold),
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -553,10 +499,7 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text(
-                'Close',
-                style: TextStyle(color: _green),
-              ),
+              child: const Text('Close', style: TextStyle(color: _green)),
             ),
           ],
         );
