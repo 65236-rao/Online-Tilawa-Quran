@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../widgets/course_card.dart';
 import 'backend.dart';
 
-/// True when Firebase started correctly (otherwise screens use sample data).
+/// Checks whether Firebase is initialized.
 bool get backendReady => Firebase.apps.isNotEmpty;
 
 IconData iconForCategory(String category) {
@@ -20,15 +20,25 @@ IconData iconForCategory(String category) {
   }
 }
 
-/// Firestore document -> Course (lessons are loaded when a course is opened).
+/// Converts a MySQL course or Firestore course map into a Course.
 Course courseFromMap(Map<String, dynamic> m) {
-  final category = (m['category'] ?? 'Quran Reading').toString();
+  final title = (m['title'] ?? '').toString();
+  final level = (m['level'] ?? 'Beginner').toString();
+
+  final category = title.toLowerCase().contains('tajweed')
+      ? 'Tajweed'
+      : title.toLowerCase().contains('memorization')
+      ? 'Memorization'
+      : title.toLowerCase().contains('translation')
+      ? 'Arabic'
+      : 'Quran Reading';
+
   return Course(
-    id: m['id'] as String?,
-    title: (m['title'] ?? '').toString(),
-    instructor: (m['instructorName'] ?? '').toString(),
-    level: (m['level'] ?? 'Beginner').toString(),
-    duration: (m['duration'] ?? '').toString(),
+    id: m['id']?.toString(),
+    title: title,
+    instructor: (m['instructorName'] ?? 'Tilawa Academy').toString(),
+    level: level,
+    duration: (m['duration'] ?? 'Self-paced').toString(),
     category: category,
     description: (m['description'] ?? '').toString(),
     instructorBio: (m['instructorBio'] ?? '').toString(),
@@ -38,11 +48,13 @@ Course courseFromMap(Map<String, dynamic> m) {
   );
 }
 
-/// Loads the lessons of a live course; sample courses are returned unchanged.
+/// Loads lessons from Firestore when available.
 Future<Course> courseWithLessons(Course c) async {
   if (c.id == null || !backendReady) return c;
+
   try {
     final rows = await Backend.instance.courses.lessons(c.id!);
+
     return Course(
       id: c.id,
       title: c.title,

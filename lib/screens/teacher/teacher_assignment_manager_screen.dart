@@ -222,7 +222,7 @@ class _TeacherAssignmentManagerScreenState
                   return ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
                     itemCount: rows.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, i) {
                       final a = rows[i];
                       return Card(
@@ -399,7 +399,7 @@ class _SubmissionsScreenState extends State<_SubmissionsScreen> {
             : ListView.separated(
                 padding: const EdgeInsets.all(16),
                 itemCount: _rows.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
                 itemBuilder: (context, i) {
                   final r = _rows[i];
                   final graded = r['grade'] != null;

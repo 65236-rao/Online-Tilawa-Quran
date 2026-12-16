@@ -4,15 +4,16 @@ import 'package:flutter/material.dart';
 class AppColors {
   AppColors._();
 
-  static const Color emerald = Color(0xFF0B563F);
-  static const Color emeraldDark = Color(0xFF064B37);
-  static const Color emeraldDeep = Color(0xFF04382A);
-  static const Color ivory = Color(0xFFF6F3E9);
-  static const Color ivoryLight = Color(0xFFFFF7E9);
-  static const Color gold = Color(0xFFD8B85E);
-  static const Color goldSoft = Color(0xFFD7C58B);
-  static const Color ink = Color(0xFF24352D);
-  static const Color muted = Color(0xFF778078);
+  static const Color emerald = Color(0xFF073D2E);
+  static const Color emeraldDark = Color(0xFF0B4A36);
+  static const Color emeraldDeep = Color(0xFF073D2E);
+  static const Color secondaryGreen = Color(0xFF176B4A);
+  static const Color ivory = Color(0xFFF7F2E7);
+  static const Color ivoryLight = Color(0xFFFFF9ED);
+  static const Color gold = Color(0xFFD9B45C);
+  static const Color goldSoft = Color(0xFFF2DFA8);
+  static const Color ink = Color(0xFF172D25);
+  static const Color muted = Color(0xFF718078);
   static const Color border = Color(0xFFE6DFC8);
 }
 
@@ -97,6 +98,42 @@ class AppTheme {
         ),
       ),
       dividerTheme: const DividerThemeData(color: AppColors.border),
+    );
+  }
+
+  static ThemeData get dark {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: AppColors.emerald,
+      primary: AppColors.gold,
+      onPrimary: AppColors.emeraldDeep,
+      secondary: AppColors.goldSoft,
+      surface: const Color(0xFF10281F),
+      brightness: Brightness.dark,
+    );
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: const Color(0xFF0A1F18),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: AppColors.emeraldDeep,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+      ),
+      cardTheme: CardThemeData(
+        color: const Color(0xFF10281F),
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: Color(0xFF2A4A3C)),
+        ),
+        margin: EdgeInsets.zero,
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: const Color(0xFF10281F),
+        indicatorColor: AppColors.gold.withValues(alpha: 0.24),
+      ),
     );
   }
 }

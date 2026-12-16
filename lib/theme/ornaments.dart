@@ -273,15 +273,6 @@ class ArchLogo extends StatelessWidget {
                     letterSpacing: 2,
                   ),
                 ),
-                Text(
-                  'Quran App',
-                  style: TextStyle(
-                    fontFamily: 'serif',
-                    color: AppColors.goldSoft,
-                    fontSize: width * 0.10,
-                    letterSpacing: 1.5,
-                  ),
-                ),
                 if (showTagline) ...[
                   const SizedBox(height: 8),
                   Text(

@@ -157,7 +157,7 @@ class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
                     : ListView.separated(
                         padding: const EdgeInsets.all(16),
                         itemCount: _items.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, i) {
                           final it = _items[i];
                           final String status = it.graded

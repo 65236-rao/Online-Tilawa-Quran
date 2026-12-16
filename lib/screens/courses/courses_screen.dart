@@ -1,8 +1,6 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
-import '../../services/backend/backend.dart';
+import '../../services/api/api_courses_service.dart';
 import '../../services/backend/course_mapper.dart';
 import '../../widgets/course_card.dart';
 import '../../widgets/section_title.dart';
@@ -17,28 +15,43 @@ class CoursesScreen extends StatefulWidget {
 
 class _CoursesScreenState extends State<CoursesScreen> {
   final TextEditingController _searchController = TextEditingController();
+
   String _selectedCategory = 'All';
 
-  // Live courses from Firestore.
   List<Course> _remote = [];
-  StreamSubscription<List<Map<String, dynamic>>>? _sub;
+  bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
     super.initState();
-    if (!backendReady) return;
+    _loadCourses();
+  }
+
+  Future<void> _loadCourses() async {
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+
     try {
-      _sub = Backend.instance.courses.watchPublished().listen(
-        (rows) {
-          if (!mounted) return;
-          setState(() {
-            _remote = rows.map(courseFromMap).toList();
-            _selectedCategory = 'All';
-          });
-        },
-        onError: (_) {}, // keep sample data if the read fails
-      );
-    } catch (_) {}
+      final rows = await ApiCoursesService.instance.getPublishedCourses();
+
+      if (!mounted) return;
+
+      setState(() {
+        _remote = rows.map(courseFromMap).toList();
+        _selectedCategory = 'All';
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _loading = false;
+        _loadError = 'Unable to load courses. Please check your connection and try again.';
+      });
+    }
   }
 
   List<Course> get _all => _remote;
@@ -67,7 +80,6 @@ class _CoursesScreenState extends State<CoursesScreen> {
 
   @override
   void dispose() {
-    _sub?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -107,10 +119,22 @@ class _CoursesScreenState extends State<CoursesScreen> {
                 const SizedBox(height: 22),
                 SectionTitle(
                   title: 'Available courses',
-                  subtitle: '${courses.length} courses to explore',
+                  subtitle: _loading
+                      ? 'Loading courses...'
+                      : '${courses.length} courses to explore',
                 ),
                 const SizedBox(height: 14),
-                if (courses.isEmpty)
+
+                if (_loading)
+                  const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(35),
+                      child: CircularProgressIndicator(color: appEmerald),
+                    ),
+                  )
+                else if (_loadError != null)
+                  _buildErrorState()
+                else if (courses.isEmpty)
                   _buildEmptyState()
                 else
                   ...courses.map(
@@ -120,7 +144,9 @@ class _CoursesScreenState extends State<CoursesScreen> {
                         course: course,
                         onTap: () async {
                           final full = await courseWithLessons(course);
+
                           if (!context.mounted) return;
+
                           Navigator.push(
                             context,
                             MaterialPageRoute(
@@ -277,6 +303,47 @@ class _CoursesScreenState extends State<CoursesScreen> {
             'Try another search or choose a different category.',
             textAlign: TextAlign.center,
             style: TextStyle(color: appMuted, height: 1.5),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorState() {
+    return Container(
+      padding: const EdgeInsets.all(28),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFEAE8DF)),
+      ),
+      child: Column(
+        children: [
+          const Icon(Icons.cloud_off_rounded, size: 46, color: appMuted),
+          const SizedBox(height: 12),
+          const Text(
+            'Could not load courses',
+            style: TextStyle(
+              color: appInk,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _loadError!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: appMuted, height: 1.5),
+          ),
+          const SizedBox(height: 18),
+          ElevatedButton.icon(
+            onPressed: _loadCourses,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Try Again'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: appEmerald,
+              foregroundColor: Colors.white,
+            ),
           ),
         ],
       ),

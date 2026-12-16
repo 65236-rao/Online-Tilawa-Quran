@@ -468,11 +468,6 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     );
   }
 
-  void _showClassDetails(String title, String time, String students) {
-    // The dialog is shown using the current dashboard context
-    // through the callback supplied by the class card.
-  }
-
   Widget _buildRecentActivity() {
     return Container(
       padding: const EdgeInsets.all(18),

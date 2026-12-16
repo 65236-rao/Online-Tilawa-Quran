@@ -5,26 +5,26 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import 'firebase_options.dart';
+import 'screens/admin/admin_enrollments_screen.dart';
+import 'screens/auth/account_screen.dart';
 import 'screens/courses/courses_screen.dart';
 import 'screens/home/home_screen.dart';
-import 'screens/splash/splash_screen.dart';
-import 'screens/welcome/welcome_screen.dart';
-import 'theme/app_brand.dart';
-import 'theme/app_theme.dart';
-import 'screens/auth/account_screen.dart';
 import 'screens/quran/surah_list_screen.dart';
+import 'screens/splash/splash_screen.dart';
 import 'screens/teacher/teacher_hub_screen.dart';
+import 'screens/welcome/welcome_screen.dart';
+import 'services/api/api_auth_service.dart';
 import 'services/auth_service.dart';
 import 'services/backend/backend.dart';
-import 'services/backend/course_mapper.dart';
 import 'services/quran_repository.dart';
 import 'services/recitation_service.dart';
 import 'services/user_state_service.dart';
+import 'theme/app_brand.dart';
+import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // A Firebase problem must not stop the whole app from opening.
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
@@ -38,7 +38,6 @@ Future<void> main() async {
 
   runApp(const MyApp());
 
-  // Warm up the Quran data in the background so the Quran tab opens fast.
   QuranRepository.instance.load().then<void>(
     (_) {},
     onError: (Object e) {
@@ -52,19 +51,22 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: AppBrand.fullName,
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      home: const _Root(),
+    return ListenableBuilder(
+      listenable: UserStateService.instance,
+      builder: (context, _) => MaterialApp(
+        title: AppBrand.fullName,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: UserStateService.instance.themeMode,
+        home: const _Root(),
+      ),
     );
   }
 }
 
 enum _Stage { splash, welcome, app }
 
-/// Splash -> Welcome (first launch only) -> main app.
-/// Guests can always go straight to the app; signed-in users skip Welcome.
 class _Root extends StatefulWidget {
   const _Root();
 
@@ -75,11 +77,19 @@ class _Root extends StatefulWidget {
 class _RootState extends State<_Root> {
   _Stage _stage = _Stage.splash;
 
-  void _afterSplash() {
+  Future<void> _afterSplash() async {
+    final apiRole = await ApiAuthService.instance.getCurrentRole();
+
     final seen =
         UserStateService.instance.welcomeSeen ||
-        AuthService.instance.currentUser != null;
-    setState(() => _stage = seen ? _Stage.app : _Stage.welcome);
+        AuthService.instance.currentUser != null ||
+        apiRole != null;
+
+    if (!mounted) return;
+
+    setState(() {
+      _stage = seen ? _Stage.app : _Stage.welcome;
+    });
   }
 
   void _enterApp() {
@@ -100,7 +110,8 @@ class _RootState extends State<_Root> {
   }
 }
 
-/// Bottom-navigation shell that connects all screens.
+enum _UserRole { student, teacher, admin }
+
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
 
@@ -108,28 +119,36 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-/// Run with `--dart-define=SHOW_TEACHER=true` to show the Teacher tab to
-/// everyone (handy for demos). Normally only teacher/admin accounts see it.
-const bool kShowTeacherToAll = bool.fromEnvironment('SHOW_TEACHER');
-
 class _MainShellState extends State<MainShell> {
+  _UserRole _role = _UserRole.student;
+  bool _roleLoaded = false;
   int _index = 0;
-  bool _isTeacher = kShowTeacherToAll;
+
   StreamSubscription<User?>? _authSub;
 
   late final Widget _home = HomeScreen(
     onOpenQuranTab: () => setState(() => _index = 1),
     onOpenCoursesTab: () => setState(() => _index = 2),
   );
+
   final Widget _quran = const SurahListScreen();
   final Widget _courses = const CoursesScreen();
   final Widget _teacher = const TeacherHubScreen();
-  final Widget _account = const AccountScreen();
+  final Widget _admin = const AdminEnrollmentsScreen();
+
+  late final Widget _account = AccountScreen(
+    onRoleChanged: () {
+      _refreshRole(AuthService.instance.currentUser);
+    },
+  );
 
   @override
   void initState() {
     super.initState();
+
     _authSub = AuthService.instance.userChanges.listen(_refreshRole);
+
+    _refreshRole(AuthService.instance.currentUser);
   }
 
   @override
@@ -138,69 +157,142 @@ class _MainShellState extends State<MainShell> {
     super.dispose();
   }
 
-  /// Reads the signed-in user's role from Firestore (users/{uid}.role).
   Future<void> _refreshRole(User? user) async {
-    var teacher = kShowTeacherToAll;
-    if (!teacher && user != null && backendReady) {
-      try {
-        final role = await Backend.instance.users.myRole();
-        teacher = role == 'teacher' || role == 'admin';
-      } catch (_) {}
+    var newRole = _UserRole.student;
+
+    try {
+      final apiRole = await ApiAuthService.instance.getCurrentRole();
+
+      if (apiRole != null) {
+        if (apiRole == 'admin') {
+          newRole = _UserRole.admin;
+        } else if (apiRole == 'teacher') {
+          newRole = _UserRole.teacher;
+        } else {
+          newRole = _UserRole.student;
+        }
+      } else if (user != null) {
+        try {
+          final firebaseRole = await Backend.instance.users.myRole();
+
+          if (firebaseRole == 'admin') {
+            newRole = _UserRole.admin;
+          } else if (firebaseRole == 'teacher') {
+            newRole = _UserRole.teacher;
+          }
+        } catch (e) {
+          debugPrint('Could not load Firebase role: $e');
+        }
+      }
+    } catch (e) {
+      debugPrint('Could not refresh user role: $e');
     }
-    if (!mounted || teacher == _isTeacher) return;
+
+    if (!mounted) return;
+
     setState(() {
-      _isTeacher = teacher;
-      if (_index >= _pageCount) _index = _pageCount - 1;
+      if (_role != newRole) {
+        _role = newRole;
+        _index = 0;
+      }
+
+      _roleLoaded = true;
     });
   }
 
-  int get _pageCount => _isTeacher ? 5 : 4;
+  List<Widget> get _pages {
+    switch (_role) {
+      case _UserRole.student:
+        return [_home, _quran, _courses, _account];
 
-  @override
-  Widget build(BuildContext context) {
-    final pages = <Widget>[
-      _home,
-      _quran,
-      _courses,
-      if (_isTeacher) _teacher,
-      _account,
-    ];
-    final index = _index.clamp(0, pages.length - 1).toInt();
+      case _UserRole.teacher:
+        return [_teacher, _account];
 
-    return Scaffold(
-      // IndexedStack keeps each tab's state when switching tabs.
-      body: IndexedStack(index: index, children: pages),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: [
-          const NavigationDestination(
+      case _UserRole.admin:
+        return [_admin, _account];
+    }
+  }
+
+  List<NavigationDestination> get _destinations {
+    switch (_role) {
+      case _UserRole.student:
+        return const [
+          NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
             label: 'Home',
           ),
-          const NavigationDestination(
+          NavigationDestination(
             icon: Icon(Icons.auto_stories_outlined),
             selectedIcon: Icon(Icons.auto_stories),
             label: 'Quran',
           ),
-          const NavigationDestination(
+          NavigationDestination(
             icon: Icon(Icons.menu_book_outlined),
             selectedIcon: Icon(Icons.menu_book),
             label: 'Courses',
           ),
-          if (_isTeacher)
-            const NavigationDestination(
-              icon: Icon(Icons.school_outlined),
-              selectedIcon: Icon(Icons.school),
-              label: 'Teacher',
-            ),
-          const NavigationDestination(
+          NavigationDestination(
             icon: Icon(Icons.person_outline),
             selectedIcon: Icon(Icons.person),
             label: 'Profile',
           ),
-        ],
+        ];
+
+      case _UserRole.teacher:
+        return const [
+          NavigationDestination(
+            icon: Icon(Icons.school_outlined),
+            selectedIcon: Icon(Icons.school),
+            label: 'Teacher',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            selectedIcon: Icon(Icons.person),
+            label: 'Profile',
+          ),
+        ];
+
+      case _UserRole.admin:
+        return const [
+          NavigationDestination(
+            icon: Icon(Icons.admin_panel_settings_outlined),
+            selectedIcon: Icon(Icons.admin_panel_settings),
+            label: 'Admin',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            selectedIcon: Icon(Icons.person),
+            label: 'Profile',
+          ),
+        ];
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_roleLoaded) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    final pages = _pages;
+    final destinations = _destinations;
+
+    return Scaffold(
+      body: IndexedStack(
+        index: _index.clamp(0, pages.length - 1),
+        children: pages,
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _index.clamp(0, destinations.length - 1),
+        onDestinationSelected: (i) {
+          setState(() => _index = i);
+
+          if (i == destinations.length - 1) {
+            _refreshRole(AuthService.instance.currentUser);
+          }
+        },
+        destinations: destinations,
       ),
     );
   }

@@ -1,14 +1,40 @@
 import 'package:flutter/material.dart';
 
-import '../../services/backend/backend.dart';
-import '../../services/backend/course_mapper.dart';
+import '../../services/api/api_enrollment_service.dart';
+import '../../services/api/api_lesson_service.dart';
 import '../../widgets/course_card.dart';
 import '../../widgets/section_title.dart';
 
-class CourseDetailsScreen extends StatelessWidget {
+class CourseDetailsScreen extends StatefulWidget {
   final Course course;
 
   const CourseDetailsScreen({super.key, required this.course});
+
+  @override
+  State<CourseDetailsScreen> createState() => _CourseDetailsScreenState();
+}
+
+class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
+  Course get course => widget.course;
+
+  String? _enrollmentStatus;
+  String? _enrollmentError;
+
+  bool _checkingEnrollment = true;
+  bool _isEnrolling = false;
+  bool _lessonsLoading = false;
+
+  String? _lessonsError;
+  List<Map<String, dynamic>> _serverLessons = [];
+
+  int get _lessonCount =>
+      _serverLessons.isNotEmpty ? _serverLessons.length : course.lessonCount;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadEnrollmentStatus();
+  }
 
   void _showMessage(BuildContext context, String message) {
     ScaffoldMessenger.of(context)
@@ -18,28 +44,240 @@ class CourseDetailsScreen extends StatelessWidget {
       );
   }
 
+  Future<void> _loadEnrollmentStatus() async {
+    if (!mounted) return;
+
+    setState(() {
+      _checkingEnrollment = true;
+      _enrollmentError = null;
+    });
+
+    try {
+      final enrollments = await ApiEnrollmentService.instance
+          .getMyEnrollments();
+
+      final matching = enrollments.where((enrollment) {
+        return enrollment['course_id']?.toString() == course.id;
+      }).toList();
+
+      if (!mounted) return;
+
+      setState(() {
+        _enrollmentStatus = matching.isEmpty
+            ? null
+            : matching.first['status']?.toString().toLowerCase();
+        _checkingEnrollment = false;
+      });
+
+      if (_enrollmentStatus == 'approved' || _enrollmentStatus == 'completed') {
+        await _loadLessons();
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _enrollmentError = e.toString().replaceFirst('Exception: ', '');
+        _checkingEnrollment = false;
+      });
+    }
+  }
+
+  Future<void> _loadLessons() async {
+    if (course.id == null) return;
+
+    final courseId = int.tryParse(course.id!);
+    if (courseId == null) return;
+
+    setState(() {
+      _lessonsLoading = true;
+      _lessonsError = null;
+    });
+
+    try {
+      final lessons = await ApiLessonService.instance.getLessons(courseId);
+
+      if (!mounted) return;
+
+      setState(() {
+        _serverLessons = lessons;
+        _lessonsLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _lessonsError = e.toString().replaceFirst('Exception: ', '');
+        _lessonsLoading = false;
+      });
+    }
+  }
+
   Future<void> _enroll(BuildContext context) async {
-    if (course.id == null || !backendReady) {
-      _showMessage(
-        context,
-        'This is a sample course. Live courses can be enrolled in.',
-      );
+    if (_isEnrolling) return;
+
+    if (course.id == null) {
+      _showMessage(context, 'Course ID is missing.');
       return;
     }
+
+    final courseId = int.tryParse(course.id!);
+
+    if (courseId == null) {
+      _showMessage(context, 'Invalid course ID.');
+      return;
+    }
+
+    setState(() {
+      _isEnrolling = true;
+    });
+
     try {
-      if (Backend.instance.uid == null) {
-        _showMessage(context, 'Please sign in from the Profile tab to enroll.');
-        return;
+      final result = await ApiEnrollmentService.instance.enroll(courseId);
+
+      if (!mounted) return;
+
+      if (!context.mounted) return;
+      _showMessage(
+        context,
+        result['message'] ?? 'Enrollment request submitted successfully.',
+      );
+
+      await _loadEnrollmentStatus();
+    } catch (e) {
+      if (mounted && context.mounted) {
+        _showMessage(context, e.toString().replaceFirst('Exception: ', ''));
       }
-      await Backend.instance.enrollments.enroll(course.id!);
-      if (context.mounted) {
-        _showMessage(context, 'You are enrolled in ${course.title}.');
-      }
-    } catch (_) {
-      if (context.mounted) {
-        _showMessage(context, 'Could not enroll right now. Please try again.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isEnrolling = false;
+        });
       }
     }
+  }
+
+  Widget _buildEnrollmentAction(BuildContext context) {
+    if (_checkingEnrollment || _isEnrolling) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(18),
+          child: CircularProgressIndicator(color: appEmerald),
+        ),
+      );
+    }
+
+    if (_enrollmentError != null) {
+      return Column(
+        children: [
+          Text(
+            _enrollmentError!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.red),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _loadEnrollmentStatus,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry'),
+          ),
+        ],
+      );
+    }
+
+    if (_enrollmentStatus != null) {
+      final status = _enrollmentStatus!;
+
+      final statusInfo = switch (status) {
+        'pending' => (
+          'Enrollment Pending',
+          'Your request is waiting for admin approval.',
+          Icons.hourglass_top_rounded,
+          const Color(0xFFB7791F),
+        ),
+        'approved' => (
+          'Enrollment Approved',
+          'Your enrollment has been approved. You can start learning.',
+          Icons.check_circle_rounded,
+          appEmerald,
+        ),
+        'rejected' => (
+          'Enrollment Rejected',
+          'Your enrollment request was not approved.',
+          Icons.cancel_rounded,
+          Colors.red,
+        ),
+        'completed' => (
+          'Course Completed',
+          'You have completed this course.',
+          Icons.verified_rounded,
+          appEmerald,
+        ),
+        _ => (
+          'Enrollment Status: $status',
+          'Your enrollment status is available.',
+          Icons.info_rounded,
+          appEmerald,
+        ),
+      };
+
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE8E5DA)),
+        ),
+        child: Row(
+          children: [
+            Icon(statusInfo.$3, color: statusInfo.$4, size: 30),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    statusInfo.$1,
+                    style: const TextStyle(
+                      color: appInk,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    statusInfo.$2,
+                    style: const TextStyle(
+                      color: appMuted,
+                      fontSize: 12,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        onPressed: () => _enroll(context),
+        icon: const Icon(Icons.menu_book_rounded),
+        label: const Text('Enroll in This Course'),
+        style: FilledButton.styleFrom(
+          backgroundColor: appEmerald,
+          foregroundColor: Colors.white,
+          minimumSize: const Size.fromHeight(54),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -80,33 +318,14 @@ class CourseDetailsScreen extends StatelessWidget {
               const SizedBox(height: 28),
               SectionTitle(
                 title: 'Course Curriculum',
-                subtitle: '${course.lessonCount} lessons to explore',
+                subtitle: '$_lessonCount lessons to explore',
               ),
               const SizedBox(height: 14),
               _buildCurriculum(context),
               const SizedBox(height: 24),
               _buildLearningTip(),
               const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () => _enroll(context),
-                  icon: const Icon(Icons.menu_book_rounded),
-                  label: const Text('Enroll in This Course'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: appEmerald,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size.fromHeight(54),
-                    textStyle: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                ),
-              ),
+              _buildEnrollmentAction(context),
               const SizedBox(height: 12),
               const Text(
                 'Your learning journey starts with one lesson.',
@@ -202,7 +421,7 @@ class CourseDetailsScreen extends StatelessWidget {
               Expanded(
                 child: _HeroStat(
                   icon: Icons.play_lesson_rounded,
-                  value: '${course.lessonCount} lessons',
+                  value: '$_lessonCount lessons',
                 ),
               ),
               const SizedBox(width: 12),
@@ -314,7 +533,10 @@ class CourseDetailsScreen extends StatelessWidget {
   }
 
   Widget _buildCurriculum(BuildContext context) {
-    if (course.lessons.isEmpty) {
+    final canViewLessons =
+        _enrollmentStatus == 'approved' || _enrollmentStatus == 'completed';
+
+    if (!canViewLessons) {
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.all(24),
@@ -325,13 +547,50 @@ class CourseDetailsScreen extends StatelessWidget {
         ),
         child: const Column(
           children: [
-            Icon(Icons.menu_book_rounded, color: appEmerald, size: 34),
+            Icon(Icons.lock_outline, color: appEmerald, size: 34),
             SizedBox(height: 10),
             Text(
-              'Lessons coming soon',
+              'Lessons unlock after enrollment approval.',
+              textAlign: TextAlign.center,
               style: TextStyle(color: appInk, fontWeight: FontWeight.w700),
             ),
           ],
+        ),
+      );
+    }
+
+    if (_lessonsLoading) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: CircularProgressIndicator(color: appEmerald),
+        ),
+      );
+    }
+
+    if (_lessonsError != null) {
+      return Column(
+        children: [
+          Text(
+            _lessonsError!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.red),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _loadLessons,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry'),
+          ),
+        ],
+      );
+    }
+
+    if (_serverLessons.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('No lessons available yet.'),
         ),
       );
     }
@@ -343,8 +602,16 @@ class CourseDetailsScreen extends StatelessWidget {
         border: Border.all(color: const Color(0xFFE8E5DA)),
       ),
       child: Column(
-        children: List.generate(course.lessons.length, (index) {
-          final lesson = course.lessons[index];
+        children: List.generate(_serverLessons.length, (index) {
+          final lesson = _serverLessons[index];
+          final title = lesson['title']?.toString() ?? 'Lesson';
+          final description = lesson['description']?.toString() ?? '';
+          final content = lesson['content']?.toString() ?? '';
+
+          final lessonText = [
+            if (description.isNotEmpty) description,
+            if (content.isNotEmpty) content,
+          ].join('\n\n');
 
           return Column(
             children: [
@@ -358,9 +625,7 @@ class CourseDetailsScreen extends StatelessWidget {
                   height: 42,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: lesson.isPreview
-                        ? const Color(0xFFE5EFE8)
-                        : appCream,
+                    color: const Color(0xFFE5EFE8),
                     borderRadius: BorderRadius.circular(13),
                   ),
                   child: Text(
@@ -372,52 +637,47 @@ class CourseDetailsScreen extends StatelessWidget {
                   ),
                 ),
                 title: Text(
-                  lesson.title,
+                  title,
                   style: const TextStyle(
                     color: appInk,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.schedule_rounded,
-                        size: 14,
-                        color: appMuted,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        lesson.duration,
-                        style: const TextStyle(color: appMuted, fontSize: 12),
-                      ),
-                    ],
+                subtitle: const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Tap to open lesson',
+                    style: TextStyle(color: appMuted, fontSize: 12),
                   ),
                 ),
-                trailing: Icon(
-                  lesson.isPreview
-                      ? Icons.play_circle_outline_rounded
-                      : Icons.lock_outline_rounded,
+                trailing: const Icon(
+                  Icons.play_circle_outline_rounded,
                   color: appEmerald,
                 ),
                 onTap: () {
-                  if (lesson.isPreview) {
-                    _showMessage(
-                      context,
-                      'Sample lesson selected: ${lesson.title}. '
-                      'Video playback will be added later.',
-                    );
-                  } else {
-                    _showMessage(
-                      context,
-                      'Enroll in this course to unlock this lesson.',
-                    );
-                  }
+                  showDialog<void>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      title: Text(title),
+                      content: SingleChildScrollView(
+                        child: Text(
+                          lessonText.isEmpty
+                              ? 'Lesson content will be added soon.'
+                              : lessonText,
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogContext),
+                          child: const Text('Close'),
+                        ),
+                      ],
+                    ),
+                  );
                 },
               ),
-              if (index < course.lessons.length - 1)
+              if (index < _serverLessons.length - 1)
                 const Divider(
                   height: 1,
                   indent: 16,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/api/api_auth_service.dart';
 import '../../services/auth_service.dart';
 import 'login_screen.dart';
 
@@ -12,10 +13,12 @@ class SignupScreen extends StatefulWidget {
 
 class _SignupScreenState extends State<SignupScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+
   final TextEditingController _name = TextEditingController();
   final TextEditingController _email = TextEditingController();
   final TextEditingController _password = TextEditingController();
   final TextEditingController _confirm = TextEditingController();
+
   bool _busy = false;
   bool _hide = true;
   String? _error;
@@ -31,27 +34,29 @@ class _SignupScreenState extends State<SignupScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+
     setState(() {
       _busy = true;
       _error = null;
     });
-    final result = await AuthService.instance.signUp(
+
+    final result = await ApiAuthService.instance.register(
       name: _name.text,
       email: _email.text,
       password: _password.text,
     );
+
     if (!mounted) return;
+
     if (result.ok) {
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Account created. We sent a verification link to your email.',
-          ),
-        ),
-      );
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.message)));
+
       return;
     }
+
     setState(() {
       _busy = false;
       _error = result.message;
@@ -86,6 +91,7 @@ class _SignupScreenState extends State<SignupScreen> {
                           : null,
                     ),
                     const SizedBox(height: 14),
+
                     TextFormField(
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
@@ -97,6 +103,7 @@ class _SignupScreenState extends State<SignupScreen> {
                       validator: validateEmail,
                     ),
                     const SizedBox(height: 14),
+
                     TextFormField(
                       controller: _password,
                       obscureText: _hide,
@@ -108,12 +115,15 @@ class _SignupScreenState extends State<SignupScreen> {
                           icon: Icon(
                             _hide ? Icons.visibility : Icons.visibility_off,
                           ),
-                          onPressed: () => setState(() => _hide = !_hide),
+                          onPressed: () {
+                            setState(() => _hide = !_hide);
+                          },
                         ),
                       ),
                       validator: validatePassword,
                     ),
                     const SizedBox(height: 14),
+
                     TextFormField(
                       controller: _confirm,
                       obscureText: _hide,
@@ -125,6 +135,7 @@ class _SignupScreenState extends State<SignupScreen> {
                           v != _password.text ? 'Passwords do not match' : null,
                       onFieldSubmitted: (_) => _submit(),
                     ),
+
                     if (_error != null) ...[
                       const SizedBox(height: 12),
                       Text(
@@ -134,7 +145,9 @@ class _SignupScreenState extends State<SignupScreen> {
                         ),
                       ),
                     ],
+
                     const SizedBox(height: 18),
+
                     FilledButton(
                       onPressed: _busy ? null : _submit,
                       child: _busy
@@ -145,6 +158,7 @@ class _SignupScreenState extends State<SignupScreen> {
                             )
                           : const Text('Create account'),
                     ),
+
                     TextButton(
                       onPressed: _busy
                           ? null

@@ -136,7 +136,7 @@ class _SurahListScreenState extends State<SurahListScreen> {
                           return ListView.separated(
                             padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                             itemCount: surahs.length,
-                            separatorBuilder: (_, __) =>
+                            separatorBuilder: (_, _) =>
                                 const SizedBox(height: 8),
                             itemBuilder: (context, i) {
                               final s = surahs[i];

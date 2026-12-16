@@ -2,13 +2,92 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/auth_service.dart';
+import '../../services/api/api_auth_service.dart';
+import '../../services/user_state_service.dart';
 import '../profile/profile_screen.dart';
 import 'auth_screen.dart';
 
-/// "Profile" tab. Shows sign-in options when signed out, and the account
-/// (with sign-out and delete-account) when signed in.
-class AccountScreen extends StatelessWidget {
-  const AccountScreen({super.key});
+class AccountScreen extends StatefulWidget {
+  final VoidCallback? onRoleChanged;
+
+  const AccountScreen({super.key, this.onRoleChanged});
+
+  @override
+  State<AccountScreen> createState() => _AccountScreenState();
+}
+
+class _AccountScreenState extends State<AccountScreen> {
+  late Future<String?> _roleFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _roleFuture = ApiAuthService.instance.getCurrentRole();
+  }
+
+  Future<void> _openAuth(bool register) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AuthScreen(startOnRegister: register),
+      ),
+    );
+
+    if (mounted) {
+      setState(() {
+        _roleFuture = ApiAuthService.instance.getCurrentRole();
+      });
+
+      widget.onRoleChanged?.call();
+    }
+  }
+
+  Future<void> _signOut() async {
+    final confirmed = await _confirmSignOutDialog();
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await AuthService.instance.signOut();
+
+      if (!mounted) return;
+
+      setState(() {
+        _roleFuture = ApiAuthService.instance.getCurrentRole();
+      });
+
+      widget.onRoleChanged?.call();
+
+      await _openAuth(false);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not sign out. Please try again.')),
+      );
+    }
+  }
+
+  Future<bool?> _confirmSignOutDialog() {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text(
+          'Are you sure you want to sign out of your account?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -17,19 +96,101 @@ class AccountScreen extends StatelessWidget {
       initialData: AuthService.instance.currentUser,
       builder: (context, snapshot) {
         final user = snapshot.data;
-        if (user == null) return const _SignedOutView();
-        return _SignedInView(user: user);
+
+        if (user != null) {
+          return _SignedInView(
+            user: user,
+            onRoleChanged: widget.onRoleChanged,
+            onSignOut: _signOut,
+          );
+        }
+
+        return FutureBuilder<String?>(
+          future: _roleFuture,
+          builder: (context, roleSnapshot) {
+            if (roleSnapshot.connectionState == ConnectionState.waiting) {
+              return const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              );
+            }
+
+            final role = roleSnapshot.data;
+
+            if (role != null && role.isNotEmpty) {
+              return _MySqlSignedInView(role: role, onSignOut: _signOut);
+            }
+
+            return _SignedOutView(
+              onSignIn: () => _openAuth(false),
+              onRegister: () => _openAuth(true),
+            );
+          },
+        );
       },
     );
   }
 }
 
-class _SignedOutView extends StatelessWidget {
-  const _SignedOutView();
+class _MySqlSignedInView extends StatelessWidget {
+  final String role;
+  final VoidCallback onSignOut;
+
+  const _MySqlSignedInView({required this.role, required this.onSignOut});
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'Profile',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          CircleAvatar(
+            radius: 44,
+            backgroundColor: scheme.primaryContainer,
+            child: Icon(Icons.account_circle, size: 60, color: scheme.primary),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Welcome to Tilawa',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Account type: ${role.toUpperCase()}',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 24),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text('Sign out'),
+              onTap: onSignOut,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SignedOutView extends StatelessWidget {
+  final VoidCallback onSignIn;
+  final VoidCallback onRegister;
+
+  const _SignedOutView({required this.onSignIn, required this.onRegister});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -63,20 +224,12 @@ class _SignedOutView extends StatelessWidget {
                   ),
                   const SizedBox(height: 24),
                   FilledButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const AuthScreen(),
-                      ),
-                    ),
+                    onPressed: onSignIn,
                     child: const Text('Sign in'),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const AuthScreen(startOnRegister: true),
-                      ),
-                    ),
+                    onPressed: onRegister,
                     child: const Text('Create account'),
                   ),
                 ],
@@ -91,15 +244,55 @@ class _SignedOutView extends StatelessWidget {
 
 class _SignedInView extends StatelessWidget {
   final User user;
-  const _SignedInView({required this.user});
+  final VoidCallback? onRoleChanged;
+  final VoidCallback onSignOut;
+
+  const _SignedInView({
+    required this.user,
+    this.onRoleChanged,
+    required this.onSignOut,
+  });
 
   String get _name {
     final n = user.displayName;
     return (n == null || n.trim().isEmpty) ? 'Quran Student' : n.trim();
   }
 
+  Future<void> _showThemePicker(BuildContext context) async {
+    final selected = await showModalBottomSheet<ThemeMode>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: RadioGroup<ThemeMode>(
+          groupValue: UserStateService.instance.themeMode,
+          onChanged: (value) => Navigator.pop(ctx, value),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: const [
+              RadioListTile<ThemeMode>(
+                value: ThemeMode.light,
+                title: Text('Light'),
+              ),
+              RadioListTile<ThemeMode>(
+                value: ThemeMode.dark,
+                title: Text('Dark'),
+              ),
+              RadioListTile<ThemeMode>(
+                value: ThemeMode.system,
+                title: Text('System'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (selected != null) {
+      UserStateService.instance.setThemeMode(selected);
+    }
+  }
+
   Future<void> _confirmDelete(BuildContext context) async {
     final controller = TextEditingController();
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -135,12 +328,16 @@ class _SignedInView extends StatelessWidget {
         ],
       ),
     );
+
     final password = controller.text;
     controller.dispose();
+
     if (confirmed != true || !context.mounted) return;
 
     final result = await AuthService.instance.deleteAccount(password);
+
     if (!context.mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -201,7 +398,9 @@ class _SignedInView extends StatelessWidget {
                     onPressed: () async {
                       final result = await AuthService.instance
                           .resendVerification();
+
                       if (!context.mounted) return;
+
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
@@ -235,9 +434,22 @@ class _SignedInView extends StatelessWidget {
             ),
             Card(
               child: ListTile(
+                leading: const Icon(Icons.palette_outlined),
+                title: const Text('Theme'),
+                subtitle: Text(switch (UserStateService.instance.themeMode) {
+                  ThemeMode.light => 'Light',
+                  ThemeMode.dark => 'Dark',
+                  ThemeMode.system => 'System',
+                }),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _showThemePicker(context),
+              ),
+            ),
+            Card(
+              child: ListTile(
                 leading: const Icon(Icons.logout),
                 title: const Text('Sign out'),
-                onTap: () => AuthService.instance.signOut(),
+                onTap: onSignOut,
               ),
             ),
             Card(

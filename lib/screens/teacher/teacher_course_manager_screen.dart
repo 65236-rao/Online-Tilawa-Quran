@@ -1,207 +1,266 @@
 import 'package:flutter/material.dart';
 
-import '../../services/backend/backend.dart';
-import '../../services/backend/course_mapper.dart';
+import '../../services/api/api_teacher_course_service.dart';
+import '../../services/api/api_lesson_service.dart';
+import '../../services/api/api_course_request_service.dart';
 
-/// Teacher: create, edit, publish/unpublish and delete courses, and manage
-/// their lessons.
-class TeacherCourseManagerScreen extends StatelessWidget {
+class TeacherCourseManagerScreen extends StatefulWidget {
   const TeacherCourseManagerScreen({super.key});
 
-  void _snack(BuildContext context, String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  @override
+  State<TeacherCourseManagerScreen> createState() =>
+      _TeacherCourseManagerScreenState();
+}
 
-  Future<void> _delete(BuildContext context, Map<String, dynamic> c) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete course?'),
-        content: Text(
-          '"${c['title']}" and its lessons will be removed. Student enrollments are not deleted.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
+class _TeacherCourseManagerScreenState
+    extends State<TeacherCourseManagerScreen> {
+  List<Map<String, dynamic>> courses = [];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    loadCourses();
+  }
+
+  Future<void> loadCourses() async {
     try {
-      await Backend.instance.courses.deleteWithLessons(c['id'] as String);
-    } catch (_) {
-      if (context.mounted) _snack(context, 'Could not delete the course.');
+      final result = await ApiTeacherCourseService.instance.getMine();
+      if (!mounted) return;
+      setState(() {
+        courses = result;
+        loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => loading = false);
+      message('Could not load courses: $e');
+    }
+  }
+
+  void message(String text) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> openForm([Map<String, dynamic>? course]) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => _CourseFormScreen(course: course)),
+    );
+
+    if (changed == true) loadCourses();
+  }
+
+  Future<void> openLessons(Map<String, dynamic> course) async {
+    await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => _LessonsScreen(course: course)),
+    );
+    loadCourses();
+  }
+
+  Future<void> viewRequests() async {
+    try {
+      final requests = await ApiCourseRequestService.instance.getMine();
+
+      if (!mounted) return;
+
+      showDialog(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('My Course Requests'),
+          content: SizedBox(
+            width: 450,
+            child: requests.isEmpty
+                ? const Text('You have not submitted any course requests.')
+                : ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: requests.length,
+                    separatorBuilder: (_, _) => const Divider(),
+                    itemBuilder: (context, index) {
+                      final request = requests[index];
+                      final status = (request['status'] ?? 'pending')
+                          .toString();
+
+                      final color = status == 'approved'
+                          ? Colors.green
+                          : status == 'rejected'
+                          ? Colors.red
+                          : Colors.orange;
+
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          (request['title'] ?? '').toString(),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: Text(
+                          'Level: ${request['level'] ?? 'Beginner'}',
+                        ),
+                        trailing: Chip(
+                          label: Text(status.toUpperCase()),
+                          backgroundColor: color.withValues(alpha: 0.15),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      message('Could not load requests: $e');
+    }
+  }
+
+  Future<void> changeStatus(Map<String, dynamic> course, bool publish) async {
+    try {
+      await ApiTeacherCourseService.instance.update(
+        id: (course['id'] as num).toInt(),
+        title: course['title'].toString(),
+        description: (course['description'] ?? '').toString(),
+        level: (course['level'] ?? 'Beginner').toString(),
+        status: publish ? 'published' : 'draft',
+      );
+
+      message(publish ? 'Course published.' : 'Course unpublished.');
+      loadCourses();
+    } catch (e) {
+      message('Could not update course: $e');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final live = backendReady && Backend.instance.uid != null;
     return Scaffold(
       appBar: AppBar(
         title: const Text(
           'Manage Courses',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
+        actions: [
+          IconButton(
+            onPressed: viewRequests,
+            tooltip: 'My Course Requests',
+            icon: const Icon(Icons.assignment_outlined),
+          ),
+          IconButton(
+            onPressed: loadCourses,
+            tooltip: 'Refresh',
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
       ),
-      floatingActionButton: live
-          ? FloatingActionButton.extended(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const _CourseFormScreen(),
-                ),
-              ),
-              icon: const Icon(Icons.add),
-              label: const Text('New course'),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => openForm(),
+        icon: const Icon(Icons.add),
+        label: const Text('New course'),
+      ),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : courses.isEmpty
+          ? const Center(
+              child: Text('No courses found. Add your first course.'),
             )
-          : null,
-      body: SafeArea(
-        child: !live
-            ? const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(32),
-                  child: Text(
-                    'Please sign in with a teacher account.',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              )
-            : StreamBuilder<List<Map<String, dynamic>>>(
-                stream: Backend.instance.courses.watchMine(),
-                builder: (context, snap) {
-                  if (snap.hasError) {
-                    return const Center(
-                      child: Text(
-                        'Could not load courses. Is this a teacher account?',
-                      ),
-                    );
-                  }
-                  if (!snap.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  final rows = snap.data!;
-                  if (rows.isEmpty) {
-                    return const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Text(
-                          'No courses yet. Tap "New course" to create one.',
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    );
-                  }
-                  return ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-                    itemCount: rows.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
-                    itemBuilder: (context, i) {
-                      final c = rows[i];
-                      final published = c['published'] == true;
-                      return Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+          : RefreshIndicator(
+              onRefresh: loadCourses,
+              child: ListView.separated(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+                itemCount: courses.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final course = courses[index];
+                  final published = course['status'] == 'published';
+
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    iconForCategory(
-                                      (c['category'] ?? '').toString(),
-                                    ),
+                              const CircleAvatar(child: Icon(Icons.menu_book)),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  (course['title'] ?? '').toString(),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      (c['title'] ?? '').toString(),
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 15,
-                                      ),
-                                    ),
-                                  ),
-                                  PopupMenuButton<String>(
-                                    onSelected: (v) {
-                                      if (v == 'edit') {
-                                        Navigator.of(context).push(
-                                          MaterialPageRoute<void>(
-                                            builder: (_) =>
-                                                _CourseFormScreen(course: c),
-                                          ),
-                                        );
-                                      } else if (v == 'lessons') {
-                                        Navigator.of(context).push(
-                                          MaterialPageRoute<void>(
-                                            builder: (_) =>
-                                                _LessonsScreen(course: c),
-                                          ),
-                                        );
-                                      } else {
-                                        _delete(context, c);
-                                      }
-                                    },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                        value: 'lessons',
-                                        child: Text('Manage lessons'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'edit',
-                                        child: Text('Edit'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'delete',
-                                        child: Text('Delete'),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                ),
                               ),
-                              Text(
-                                '${c['category'] ?? ''} • ${c['level'] ?? ''} • ${(c['studentCount'] as num?)?.toInt() ?? 0} students',
-                              ),
-                              Row(
-                                children: [
-                                  const Text('Published (visible to students)'),
-                                  const Spacer(),
-                                  Switch(
-                                    value: published,
-                                    onChanged: (v) async {
-                                      try {
-                                        await Backend.instance.courses.update(
-                                          c['id'] as String,
-                                          {'published': v},
-                                        );
-                                      } catch (_) {
-                                        if (context.mounted) {
-                                          _snack(context, 'Could not update.');
-                                        }
-                                      }
-                                    },
+                              PopupMenuButton<String>(
+                                onSelected: (value) {
+                                  if (value == 'edit') {
+                                    openForm(course);
+                                  } else if (value == 'lessons') {
+                                    openLessons(course);
+                                  }
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 'lessons',
+                                    child: Text('Manage lessons'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'edit',
+                                    child: Text('Edit course'),
                                   ),
                                 ],
                               ),
                             ],
                           ),
-                        ),
-                      );
-                    },
+                          const SizedBox(height: 8),
+                          Text(
+                            '${course['level'] ?? 'Beginner'} â€¢ '
+                            'Course ID: ${course['id']}',
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            (course['description'] ?? '').toString(),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const Divider(),
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(
+                              published ? Icons.check_circle : Icons.pending,
+                              color: published ? Colors.green : Colors.orange,
+                            ),
+                            title: Text(
+                              published ? 'Published' : 'Not published',
+                            ),
+                            subtitle: Text(
+                              published
+                                  ? 'Visible to students'
+                                  : 'Course is not visible to students',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   );
                 },
               ),
-      ),
+            ),
     );
   }
 }
 
+// COURSE FORM
+
 class _CourseFormScreen extends StatefulWidget {
   final Map<String, dynamic>? course;
+
   const _CourseFormScreen({this.course});
 
   @override
@@ -209,187 +268,136 @@ class _CourseFormScreen extends StatefulWidget {
 }
 
 class _CourseFormScreenState extends State<_CourseFormScreen> {
-  static const _categories = [
-    'Quran Reading',
-    'Tajweed',
-    'Memorization',
-    'Arabic',
-  ];
-  static const _levels = ['Beginner', 'Intermediate', 'Advanced'];
+  final title = TextEditingController();
+  final description = TextEditingController();
 
-  late final _title = TextEditingController(text: _v('title'));
-  late final _duration = TextEditingController(text: _v('duration'));
-  late final _description = TextEditingController(text: _v('description'));
-  late final _instructor = TextEditingController(text: _v('instructorName'));
-  late final _bio = TextEditingController(text: _v('instructorBio'));
-  late String _category = _categories.contains(_v('category'))
-      ? _v('category')
-      : _categories.first;
-  late String _level = _levels.contains(_v('level'))
-      ? _v('level')
-      : _levels.first;
-  late bool _published = widget.course?['published'] == true;
-  bool _saving = false;
+  String level = 'Beginner';
+  bool saving = false;
 
-  String _v(String k) => (widget.course?[k] ?? '').toString();
+  bool get editing => widget.course != null;
+
+  @override
+  void initState() {
+    super.initState();
+
+    title.text = (widget.course?['title'] ?? '').toString();
+    description.text = (widget.course?['description'] ?? '').toString();
+    level = (widget.course?['level'] ?? 'Beginner').toString();
+
+    if (!['Beginner', 'Intermediate', 'Advanced'].contains(level)) {
+      level = 'Beginner';
+    }
+  }
 
   @override
   void dispose() {
-    _title.dispose();
-    _duration.dispose();
-    _description.dispose();
-    _instructor.dispose();
-    _bio.dispose();
+    title.dispose();
+    description.dispose();
     super.dispose();
   }
 
-  Future<void> _save() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
-    if (_title.text.trim().isEmpty) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Please enter a course title.')),
-      );
+  Future<void> save() async {
+    if (title.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Enter course title.')));
       return;
     }
-    final data = <String, dynamic>{
-      'title': _title.text.trim(),
-      'category': _category,
-      'level': _level,
-      'duration': _duration.text.trim(),
-      'description': _description.text.trim(),
-      'instructorName': _instructor.text.trim(),
-      'instructorBio': _bio.text.trim(),
-      'published': _published,
-    };
-    setState(() => _saving = true);
+
+    setState(() => saving = true);
+
     try {
-      if (widget.course == null) {
-        await Backend.instance.courses.create(data);
-      } else {
-        await Backend.instance.courses.update(
-          widget.course!['id'] as String,
-          data,
+      if (editing) {
+        await ApiTeacherCourseService.instance.update(
+          id: (widget.course!['id'] as num).toInt(),
+          title: title.text.trim(),
+          description: description.text.trim(),
+          level: level,
+          status: (widget.course!['status'] ?? 'draft').toString(),
         );
+      } else {
+        final message = await ApiCourseRequestService.instance.submitRequest(
+          title: title.text.trim(),
+          description: description.text.trim(),
+          level: level,
+        );
+
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
       }
-      navigator.pop();
-    } catch (_) {
+
       if (!mounted) return;
-      setState(() => _saving = false);
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Could not save. Is this a teacher account?'),
-        ),
-      );
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => saving = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Save failed: $e')));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.course == null ? 'New course' : 'Edit course'),
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            TextField(
-              controller: _title,
-              decoration: const InputDecoration(
-                labelText: 'Course title',
-                border: OutlineInputBorder(),
+      appBar: AppBar(title: Text(editing ? 'Edit Course' : 'New Course')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            controller: title,
+            decoration: const InputDecoration(
+              labelText: 'Course title',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 14),
+          DropdownButtonFormField<String>(
+            initialValue: level,
+            decoration: const InputDecoration(
+              labelText: 'Course level',
+              border: OutlineInputBorder(),
+            ),
+            items: const [
+              DropdownMenuItem(value: 'Beginner', child: Text('Beginner')),
+              DropdownMenuItem(
+                value: 'Intermediate',
+                child: Text('Intermediate'),
               ),
+              DropdownMenuItem(value: 'Advanced', child: Text('Advanced')),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => level = value);
+            },
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: description,
+            minLines: 4,
+            maxLines: 6,
+            decoration: const InputDecoration(
+              labelText: 'Course description',
+              border: OutlineInputBorder(),
             ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _category,
-              decoration: const InputDecoration(
-                labelText: 'Category',
-                border: OutlineInputBorder(),
-              ),
-              items: [
-                for (final c in _categories)
-                  DropdownMenuItem(value: c, child: Text(c)),
-              ],
-              onChanged: (v) => setState(() => _category = v ?? _category),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _level,
-              decoration: const InputDecoration(
-                labelText: 'Level',
-                border: OutlineInputBorder(),
-              ),
-              items: [
-                for (final l in _levels)
-                  DropdownMenuItem(value: l, child: Text(l)),
-              ],
-              onChanged: (v) => setState(() => _level = v ?? _level),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _duration,
-              decoration: const InputDecoration(
-                labelText: 'Duration (e.g. 8 weeks)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _description,
-              minLines: 3,
-              maxLines: 6,
-              decoration: const InputDecoration(
-                labelText: 'Description',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _instructor,
-              decoration: const InputDecoration(
-                labelText: 'Instructor name',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _bio,
-              minLines: 2,
-              maxLines: 4,
-              decoration: const InputDecoration(
-                labelText: 'Instructor bio',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Published'),
-              subtitle: const Text('Students can only see published courses'),
-              value: _published,
-              onChanged: (v) => setState(() => _published = v),
-            ),
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: _saving ? null : _save,
-              child: _saving
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Save course'),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 20),
+          FilledButton(
+            onPressed: saving ? null : save,
+            child: saving
+                ? const CircularProgressIndicator()
+                : const Text('Save course'),
+          ),
+        ],
       ),
     );
   }
 }
 
+// LESSON MANAGER
+
 class _LessonsScreen extends StatefulWidget {
   final Map<String, dynamic> course;
+
   const _LessonsScreen({required this.course});
 
   @override
@@ -397,145 +405,258 @@ class _LessonsScreen extends StatefulWidget {
 }
 
 class _LessonsScreenState extends State<_LessonsScreen> {
-  List<Map<String, dynamic>> _lessons = [];
-  bool _loading = true;
+  List<Map<String, dynamic>> lessons = [];
+  bool loading = true;
 
-  String get _courseId => widget.course['id'] as String;
+  int get courseId => (widget.course['id'] as num).toInt();
 
   @override
   void initState() {
     super.initState();
-    _load();
+    loadLessons();
   }
 
-  Future<void> _load() async {
+  Future<void> loadLessons() async {
+    setState(() => loading = true);
+
     try {
-      final rows = await Backend.instance.courses.lessons(_courseId);
+      final result = await ApiLessonService.instance.getLessons(courseId);
+
       if (!mounted) return;
       setState(() {
-        _lessons = rows;
-        _loading = false;
+        lessons = result;
+        loading = false;
       });
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => loading = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not load lessons: $e')));
     }
   }
 
-  Future<void> _add() async {
-    final title = TextEditingController();
-    final duration = TextEditingController(text: '15 min');
-    var preview = false;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: const Text('Add lesson'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: title,
-                decoration: const InputDecoration(labelText: 'Lesson title'),
-              ),
-              TextField(
-                controller: duration,
-                decoration: const InputDecoration(labelText: 'Duration'),
-              ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Free preview'),
-                value: preview,
-                onChanged: (v) => setD(() => preview = v ?? false),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Add'),
-            ),
-          ],
+  void openLesson(Map<String, dynamic> lesson) {
+    final title = (lesson['title'] ?? 'Lesson').toString();
+    final description = (lesson['description'] ?? '').toString();
+    final content = (lesson['content'] ?? '').toString();
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _LessonReadingScreen(
+          title: title,
+          description: description,
+          content: content,
         ),
       ),
     );
-    final t = title.text.trim();
-    final d = duration.text.trim();
-    title.dispose();
-    duration.dispose();
-    if (ok != true || t.isEmpty) return;
-    try {
-      await Backend.instance.courses.addLesson(_courseId, {
-        'title': t,
-        'duration': d,
-        'isPreview': preview,
-        'order': _lessons.length + 1,
-      });
-      _load();
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Could not add lesson.')));
-    }
   }
 
-  Future<void> _remove(Map<String, dynamic> l) async {
+  Future<void> addLesson() async {
+    final lessonTitle = TextEditingController();
+    final content = TextEditingController();
+    final lessonDescription = TextEditingController();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Add lesson'),
+        content: SizedBox(
+          width: 400,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: lessonTitle,
+                  decoration: const InputDecoration(labelText: 'Lesson title'),
+                ),
+                TextField(
+                  controller: lessonDescription,
+                  decoration: const InputDecoration(
+                    labelText: 'Short description',
+                  ),
+                ),
+                TextField(
+                  controller: content,
+                  minLines: 5,
+                  maxLines: 10,
+                  decoration: const InputDecoration(
+                    labelText: 'Lesson reading material',
+                    hintText: 'Write lesson explanation here...',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Add lesson'),
+          ),
+        ],
+      ),
+    );
+
+    final t = lessonTitle.text.trim();
+    final d = lessonDescription.text.trim();
+    final c = content.text.trim();
+
+    lessonTitle.dispose();
+    lessonDescription.dispose();
+    content.dispose();
+
+    if (ok != true) return;
+
+    if (t.isEmpty || c.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Enter lesson title and reading material.'),
+          ),
+        );
+      }
+      return;
+    }
+
     try {
-      await Backend.instance.courses.deleteLesson(_courseId, l['id'] as String);
-      _load();
-    } catch (_) {
+      await ApiLessonService.instance.addLesson(
+        courseId: courseId,
+        title: t,
+        description: d,
+        content: c,
+        lessonOrder: lessons.length + 1,
+      );
+
+      await loadLessons();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Lesson added successfully.')),
+        );
+      }
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Could not delete.')));
+          .showSnackBar(SnackBar(content: Text('Could not add lesson: $e')));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Lessons: ${widget.course['title']}')),
+      appBar: AppBar(
+        title: Text('Lessons: ${widget.course['title']}'),
+        actions: [
+          IconButton(onPressed: loadLessons, icon: const Icon(Icons.refresh)),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _add,
+        onPressed: addLesson,
         icon: const Icon(Icons.add),
         label: const Text('Add lesson'),
       ),
-      body: SafeArea(
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _lessons.isEmpty
-            ? const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(32),
-                  child: Text(
-                    'No lessons yet. Tap "Add lesson".',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              )
-            : ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-                itemCount: _lessons.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
-                itemBuilder: (context, i) {
-                  final l = _lessons[i];
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : lessons.isEmpty
+          ? const Center(child: Text('No lessons found for this course.'))
+          : RefreshIndicator(
+              onRefresh: loadLessons,
+              child: ListView.separated(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+                itemCount: lessons.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final lesson = lessons[index];
+
                   return Card(
                     child: ListTile(
-                      leading: CircleAvatar(child: Text('${i + 1}')),
-                      title: Text((l['title'] ?? '').toString()),
+                      onTap: () => openLesson(lesson),
+                      leading: CircleAvatar(child: Text('${index + 1}')),
+                      title: Text((lesson['title'] ?? '').toString()),
                       subtitle: Text(
-                        '${l['duration'] ?? ''}${l['isPreview'] == true ? ' • Free preview' : ''}',
+                        (lesson['description'] ?? '').toString(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () => _remove(l),
+                      trailing: const Icon(
+                        Icons.menu_book,
+                        color: Color(0xFF176B50),
                       ),
                     ),
                   );
                 },
               ),
+            ),
+    );
+  }
+}
+
+// LESSON READING SCREEN
+
+class _LessonReadingScreen extends StatelessWidget {
+  final String title;
+  final String description;
+  final String content;
+
+  const _LessonReadingScreen({
+    required this.title,
+    required this.description,
+    required this.content,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8F6EF),
+      appBar: AppBar(title: const Text('Lesson Material')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (description.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    description,
+                    style: const TextStyle(fontSize: 16, color: Colors.black87),
+                  ),
+                ],
+                const Divider(height: 32),
+                const Text(
+                  'Reading Material',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF176B50),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SelectableText(
+                  content.isEmpty
+                      ? 'No reading material has been added yet.'
+                      : content,
+                  style: const TextStyle(fontSize: 16, height: 1.8),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

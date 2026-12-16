@@ -1,12 +1,14 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
+import 'api/api_auth_service.dart';
 import 'backend/backend.dart';
 
 /// Result of an authentication action.
 class AuthResult {
   final bool ok;
   final String? message;
+
   const AuthResult.success() : ok = true, message = null;
   const AuthResult.failure(this.message) : ok = false;
 }
@@ -27,9 +29,7 @@ String? validatePassword(String? value) {
   return null;
 }
 
-/// Thin wrapper around Firebase Authentication (email + password).
-/// If Firebase failed to start, every action returns a friendly failure
-/// instead of crashing the app.
+/// Authentication wrapper for Firebase and MySQL.
 class AuthService {
   AuthService._();
   static final AuthService instance = AuthService._();
@@ -41,7 +41,7 @@ class AuthService {
     try {
       return Firebase.apps.isNotEmpty;
     } catch (_) {
-      return false; // Firebase not initialised (e.g. in widget tests)
+      return false;
     }
   }
 
@@ -49,7 +49,6 @@ class AuthService {
 
   User? get currentUser => isAvailable ? _auth.currentUser : null;
 
-  /// Emits on sign-in, sign-out and profile changes (e.g. display name).
   Stream<User?> get userChanges =>
       isAvailable ? _auth.userChanges() : Stream<User?>.value(null);
 
@@ -59,27 +58,29 @@ class AuthService {
     required String password,
   }) async {
     if (!isAvailable) return const AuthResult.failure(_unavailable);
+
     try {
       final cred = await _auth.createUserWithEmailAndPassword(
         email: email.trim(),
         password: password,
       );
+
       final user = cred.user;
+
       if (user != null) {
         await user.updateDisplayName(name.trim());
+
         try {
           await user.sendEmailVerification();
-        } catch (_) {
-          // Not critical: the account exists even if the email fails.
-        }
+        } catch (_) {}
+
         await user.reload();
+
         try {
-          // Create the Firestore profile (role = student).
           await Backend.instance.users.ensureProfile(user, name: name.trim());
-        } catch (_) {
-          // Not critical: it is created again on next sign-in.
-        }
+        } catch (_) {}
       }
+
       return const AuthResult.success();
     } on FirebaseAuthException catch (e) {
       return AuthResult.failure(_message(e));
@@ -95,17 +96,21 @@ class AuthService {
     required String password,
   }) async {
     if (!isAvailable) return const AuthResult.failure(_unavailable);
+
     try {
       await _auth.signInWithEmailAndPassword(
         email: email.trim(),
         password: password,
       );
+
       final u = _auth.currentUser;
+
       if (u != null) {
         try {
           await Backend.instance.users.ensureProfile(u);
         } catch (_) {}
       }
+
       return const AuthResult.success();
     } on FirebaseAuthException catch (e) {
       return AuthResult.failure(_message(e));
@@ -116,13 +121,18 @@ class AuthService {
     }
   }
 
+  /// Signs out from both MySQL and Firebase.
   Future<void> signOut() async {
-    if (!isAvailable) return;
-    await _auth.signOut();
+    await ApiAuthService.instance.logout();
+
+    if (isAvailable) {
+      await _auth.signOut();
+    }
   }
 
   Future<AuthResult> sendPasswordReset(String email) async {
     if (!isAvailable) return const AuthResult.failure(_unavailable);
+
     try {
       await _auth.sendPasswordResetEmail(email: email.trim());
       return const AuthResult.success();
@@ -138,6 +148,7 @@ class AuthService {
   Future<AuthResult> resendVerification() async {
     final user = currentUser;
     if (user == null) return const AuthResult.failure(_unavailable);
+
     try {
       await user.sendEmailVerification();
       return const AuthResult.success();
@@ -150,25 +161,27 @@ class AuthService {
     }
   }
 
-  /// Permanently deletes the signed-in account (required by Google Play for
-  /// apps that let people create accounts). Asks for the password first.
+  /// Permanently deletes the signed-in account.
   Future<AuthResult> deleteAccount(String password) async {
     final user = currentUser;
     final email = user?.email;
+
     if (user == null || email == null) {
       return const AuthResult.failure('You are not signed in.');
     }
+
     try {
       final credential = EmailAuthProvider.credential(
         email: email,
         password: password,
       );
+
       await user.reauthenticateWithCredential(credential);
+
       try {
         await Backend.instance.users.deleteMyData();
-      } catch (_) {
-        // Do not block account deletion if the database is unreachable.
-      }
+      } catch (_) {}
+
       await user.delete();
       return const AuthResult.success();
     } on FirebaseAuthException catch (e) {

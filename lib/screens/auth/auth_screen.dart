@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
 
-import '../../services/auth_service.dart';
+import '../../services/api/api_auth_service.dart';
 import '../../services/user_state_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/ornaments.dart';
 
-/// Screen 3: emerald backdrop with the arch logo and an ivory form sheet with
-/// Login / Register tabs. Pops with `true` after a successful sign-in/sign-up.
-/// Google/Apple buttons are intentionally absent: they are not configured.
 class AuthScreen extends StatefulWidget {
   final bool startOnRegister;
+
   const AuthScreen({super.key, this.startOnRegister = false});
 
   @override
@@ -19,6 +17,7 @@ class AuthScreen extends StatefulWidget {
 class _AuthScreenState extends State<AuthScreen> {
   final _loginKey = GlobalKey<FormState>();
   final _registerKey = GlobalKey<FormState>();
+
   late bool _register = widget.startOnRegister;
 
   final _email = TextEditingController(
@@ -34,6 +33,29 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _hide = true;
   bool _busy = false;
   String? _error;
+  String _selectedRole = 'student';
+
+  // Email validation
+  String? validateEmail(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Please enter your email';
+    }
+
+    if (!RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(value.trim())) {
+      return 'Please enter a valid email';
+    }
+
+    return null;
+  }
+
+  // Password validation
+  String? validatePassword(String? value) {
+    if (value == null || value.length < 8) {
+      return 'Password must be at least 8 characters';
+    }
+
+    return null;
+  }
 
   @override
   void dispose() {
@@ -52,91 +74,92 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Future<void> _login() async {
     if (!_loginKey.currentState!.validate()) return;
+
     setState(() {
       _busy = true;
       _error = null;
     });
-    final r = await AuthService.instance.signIn(
-      email: _email.text,
-      password: _password.text,
-    );
-    if (!mounted) return;
-    if (r.ok) {
-      UserStateService.instance.setRememberedEmail(
-        _remember ? _email.text.trim() : '',
+
+    try {
+      final r = await ApiAuthService.instance.login(
+        email: _email.text.trim(),
+        password: _password.text,
       );
-      Navigator.of(context).pop(true);
-      return;
+
+      if (!mounted) return;
+
+      if (r.ok) {
+        UserStateService.instance.setRememberedEmail(
+          _remember ? _email.text.trim() : '',
+        );
+
+        Navigator.of(context).pop(true);
+        return;
+      }
+
+      setState(() {
+        _busy = false;
+        _error = r.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _busy = false;
+        _error = 'Login failed. Please check your server connection.';
+      });
     }
-    setState(() {
-      _busy = false;
-      _error = r.message;
-    });
   }
 
   Future<void> _signUp() async {
     if (!_registerKey.currentState!.validate()) return;
+
     setState(() {
       _busy = true;
       _error = null;
     });
-    final r = await AuthService.instance.signUp(
-      name: _name.text,
-      email: _regEmail.text,
-      password: _regPassword.text,
-    );
-    if (!mounted) return;
-    if (r.ok) {
-      Navigator.of(context).pop(true);
-      return;
+
+    try {
+      final r = await ApiAuthService.instance.register(
+        name: _name.text.trim(),
+        email: _regEmail.text.trim(),
+        password: _regPassword.text,
+        role: _selectedRole,
+      );
+
+      if (!mounted) return;
+
+      if (r.ok) {
+        setState(() {
+          _busy = false;
+          _register = false;
+          _email.text = _regEmail.text.trim();
+          _password.clear();
+          _regPassword.clear();
+          _regConfirm.clear();
+          _error = r.message;
+        });
+        return;
+      }
+
+      setState(() {
+        _busy = false;
+        _error = r.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _busy = false;
+        _error = 'Registration failed. Please check your server connection.';
+      });
     }
-    setState(() {
-      _busy = false;
-      _error = r.message;
-    });
   }
 
   Future<void> _forgot() async {
-    final controller = TextEditingController(text: _email.text.trim());
-    final send = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Reset password'),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(labelText: 'Email'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Send link'),
-          ),
-        ],
-      ),
-    );
-    final email = controller.text;
-    controller.dispose();
-    if (send != true || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    if (validateEmail(email) != null) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Please enter a valid email.')),
-      );
-      return;
-    }
-    final r = await AuthService.instance.sendPasswordReset(email);
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          r.ok
-              ? 'If an account exists for that email, a reset link was sent.'
-              : (r.message ?? 'Could not send the reset link.'),
-        ),
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('MySQL password reset has not been configured yet.'),
       ),
     );
   }
@@ -217,16 +240,15 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
           ],
         ),
-        _error == null
-            ? const SizedBox.shrink()
-            : Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text(
-                  _error!,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
         SizedBox(
           width: double.infinity,
           child: FilledButton(
@@ -264,6 +286,22 @@ class _AuthScreenState extends State<AuthScreen> {
               : null,
         ),
         const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: _selectedRole,
+          decoration: _dec('Select Role', Icons.school_outlined),
+          items: const [
+            DropdownMenuItem(value: 'student', child: Text('Student')),
+            DropdownMenuItem(value: 'teacher', child: Text('Teacher')),
+          ],
+          onChanged: _busy
+              ? null
+              : (value) {
+                  if (value != null) {
+                    setState(() => _selectedRole = value);
+                  }
+                },
+        ),
+        const SizedBox(height: 12),
         TextFormField(
           controller: _regEmail,
           keyboardType: TextInputType.emailAddress,
@@ -293,16 +331,15 @@ class _AuthScreenState extends State<AuthScreen> {
           onFieldSubmitted: (_) => _signUp(),
         ),
         const SizedBox(height: 12),
-        _error == null
-            ? const SizedBox.shrink()
-            : Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text(
-                  _error!,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
         SizedBox(
           width: double.infinity,
           child: FilledButton(

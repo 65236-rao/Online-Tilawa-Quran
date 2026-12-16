@@ -83,15 +83,6 @@ class _SplashScreenState extends State<SplashScreen> {
                       letterSpacing: 4,
                     ),
                   ),
-                  const Text(
-                    'Quran App',
-                    style: TextStyle(
-                      fontFamily: 'serif',
-                      color: AppColors.goldSoft,
-                      fontSize: 24,
-                      letterSpacing: 2,
-                    ),
-                  ),
                   const SizedBox(height: 22),
                   Text(
                     AppBrand.tagline,

@@ -119,7 +119,7 @@ class _VerseSearchScreenState extends State<VerseSearchScreen> {
       } else {
         body = ListView.separated(
           itemCount: hits.length,
-          separatorBuilder: (_, __) => const Divider(height: 1),
+          separatorBuilder: (_, _) => const Divider(height: 1),
           itemBuilder: (context, i) {
             final h = hits[i];
             final isUrdu = h.language == 'Urdu';

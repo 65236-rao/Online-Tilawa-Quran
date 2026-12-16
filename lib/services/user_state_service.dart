@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A saved bookmark: surah number + verse number.
@@ -35,6 +35,7 @@ class UserStateService extends ChangeNotifier {
   static const _kRememberEmail = 'remember_email_v1';
   static const _kDailyDate = 'daily_date_v1';
   static const _kDailyCount = 'daily_count_v1';
+  static const _kThemeMode = 'theme_mode_v1';
 
   /// Daily reading goal, in ayahs.
   static const int dailyGoal = 10;
@@ -51,6 +52,7 @@ class UserStateService extends ChangeNotifier {
   String rememberedEmail = ''; // email only, never a password
   String _dailyDate = '';
   int _dailyCount = 0;
+  ThemeMode themeMode = ThemeMode.light;
 
   Future<void> init() async {
     try {
@@ -66,6 +68,12 @@ class UserStateService extends ChangeNotifier {
       rememberedEmail = p.getString(_kRememberEmail) ?? '';
       _dailyDate = p.getString(_kDailyDate) ?? '';
       _dailyCount = p.getInt(_kDailyCount) ?? 0;
+      final savedTheme = p.getString(_kThemeMode);
+      themeMode = switch (savedTheme) {
+        'dark' => ThemeMode.dark,
+        'system' => ThemeMode.system,
+        _ => ThemeMode.light,
+      };
     } catch (e) {
       debugPrint('Could not load saved settings: $e');
     }
@@ -160,6 +168,17 @@ class UserStateService extends ChangeNotifier {
   void setArabicFontSize(double value) {
     arabicFontSize = value;
     _prefs?.setDouble(_kFontSize, value);
+    notifyListeners();
+  }
+
+  void setThemeMode(ThemeMode value) {
+    themeMode = value;
+    final saved = switch (value) {
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+      ThemeMode.light => 'light',
+    };
+    _prefs?.setString(_kThemeMode, saved);
     notifyListeners();
   }
 }
