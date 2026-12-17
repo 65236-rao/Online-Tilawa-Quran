@@ -1,7 +1,7 @@
 
 import 'package:flutter/material.dart';
 
-import '../../services/auth_service.dart';
+import '../../services/api/api_auth_service.dart';
 import '../../services/user_state_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/ornaments.dart';
@@ -80,7 +80,7 @@ class _AuthScreenState extends State<AuthScreen> {
       _error = null;
     });
 
-    final r = await AuthService.instance.signIn(
+    final r = await ApiAuthService.instance.login(
       email: _email.text.trim(),
       password: _password.text,
       expectedRole: _loginRole,
@@ -109,7 +109,7 @@ class _AuthScreenState extends State<AuthScreen> {
       _error = null;
     });
 
-    final r = await AuthService.instance.signUp(
+    final r = await ApiAuthService.instance.register(
       name: _name.text.trim(),
       email: _regEmail.text.trim(),
       password: _regPassword.text,
@@ -156,17 +156,10 @@ class _AuthScreenState extends State<AuthScreen> {
       return;
     }
 
-    final result =
-        await AuthService.instance.sendPasswordReset(email);
-
-    if (!mounted) return;
-
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
+      const SnackBar(
         content: Text(
-          result.ok
-              ? 'Password reset email sent.'
-              : result.message ?? 'Password reset failed.',
+          'Password reset is not available. Please contact support.',
         ),
       ),
     );

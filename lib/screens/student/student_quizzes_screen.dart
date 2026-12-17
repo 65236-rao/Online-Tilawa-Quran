@@ -1,7 +1,12 @@
-import 'package:flutter/material.dart';
+import 'dart:convert';
 
-import '../../services/backend/backend.dart';
-import '../../services/backend/course_mapper.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../config/api_config.dart';
+import '../../services/api/api_enrollment_service.dart';
+import '../../services/api/api_quiz_service.dart';
 
 class _Question {
   final String text;
@@ -59,41 +64,86 @@ class _StudentQuizzesScreenState extends State<StudentQuizzesScreen> {
       _loading = true;
       _message = null;
     });
-    if (!backendReady || Backend.instance.uid == null) {
-      setState(() {
-        _loading = false;
-        _message = 'Please sign in from the Profile tab to take quizzes.';
-      });
-      return;
-    }
+
     try {
-      final enrollments = await Backend.instance.enrollments.watchMine().first;
+      final enrollments = await ApiEnrollmentService.instance.getMyEnrollments();
       final approved = enrollments.where(
         (e) =>
-            [
-              'approved',
-              'enrolled',
-              'in_progress',
-              'completed',
-            ].contains(e['status']) ||
+            ['approved', 'enrolled', 'in_progress', 'completed']
+                .contains(e['status']) ||
             e['status'] == null,
       );
-      final ids = {for (final e in approved) e['courseId'].toString()};
-      final courses = await Backend.instance.courses.watchPublished().first;
-      _courseTitles = {
-        for (final c in courses)
-          c['id'].toString(): (c['title'] ?? '').toString(),
-      };
-      ids.retainAll(_courseTitles.keys);
-      final mine = await Backend.instance.quizzes.forCourses(ids.toList());
-      _attempts = await Backend.instance.quizzes.myAttempts();
+      final courseIds = [for (final e in approved) e['course_id']]
+          .whereType<int>()
+          .toSet()
+          .toList();
+
+      if (courseIds.isEmpty) {
+        setState(() {
+          _loading = false;
+          _quizzes = [];
+          _message = 'Enroll in a course to unlock its quizzes.';
+        });
+        return;
+      }
+
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('api_token');
+      if (token == null || token.isEmpty) {
+        setState(() {
+          _loading = false;
+          _message = 'Please sign in to see quizzes.';
+        });
+        return;
+      }
+
+      // Load course titles
+      for (final cid in courseIds) {
+        try {
+          final response = await http
+              .get(
+                Uri.parse('${ApiConfig.baseUrl}/api/courses/$cid'),
+                headers: {'Authorization': 'Bearer $token'},
+              )
+              .timeout(const Duration(seconds: 15));
+          final data = jsonDecode(response.body);
+          if (response.statusCode == 200 && data['success'] == true) {
+            _courseTitles[cid.toString()] = (data['course']['title'] ?? '');
+          }
+        } catch (_) {}
+      }
+
+      // Load quizzes for all enrolled courses
+      final quizzes = await ApiQuizService.instance.forCourses(courseIds);
+
+      // Load attempts for each quiz
+      final attemptsMap = <String, Map<String, dynamic>>{};
+      final userId = prefs.getString('api_user_id') ?? '';
+      for (final q in quizzes) {
+        final quizId = q['id'];
+        if (quizId == null) continue;
+        try {
+          final attempts = await ApiQuizService.instance.getAttempts(quizId);
+          final mine = attempts
+              .where((a) => a['student_id'].toString() == userId)
+              .toList();
+          if (mine.isNotEmpty) {
+            mine.sort((a, b) {
+              final sa = (a['score'] as num?)?.toDouble() ?? 0;
+              final sb = (b['score'] as num?)?.toDouble() ?? 0;
+              return sb.compareTo(sa);
+            });
+            attemptsMap[quizId.toString()] = mine.first;
+          }
+        } catch (_) {}
+      }
+
       if (!mounted) return;
       setState(() {
-        _quizzes = mine;
+        _quizzes = quizzes;
+        _attempts = attemptsMap;
         _loading = false;
-        _message = ids.isEmpty
-            ? 'Enroll in a course to unlock its quizzes.'
-            : mine.isEmpty
+        _message = quizzes.isEmpty
             ? 'No quizzes yet. Check back soon.'
             : null;
       });
@@ -143,7 +193,7 @@ class _StudentQuizzesScreenState extends State<StudentQuizzesScreen> {
                         itemBuilder: (context, i) {
                           final q = _quizzes[i];
                           final n = _Question.fromQuiz(q).length;
-                          final at = _attempts[q['id']];
+                          final at = _attempts[q['id'].toString()];
                           return Card(
                             child: ListTile(
                               leading: const Icon(Icons.quiz_outlined),
@@ -154,14 +204,14 @@ class _StudentQuizzesScreenState extends State<StudentQuizzesScreen> {
                                 ),
                               ),
                               subtitle: Text(
-                                '${_courseTitles[q['courseId']] ?? ''}'
-                                '${_courseTitles[q['courseId']] == null ? '' : ' • '}'
+                                '${_courseTitles[q['course_id'].toString()] ?? ''}'
+                                '${_courseTitles[q['course_id'].toString()] == null ? '' : ' • '}'
                                 '$n questions',
                               ),
                               trailing: at == null
                                   ? const Text('Not taken')
                                   : Text(
-                                      'Best ${at['score']}/${at['total']}',
+                                      'Best ${at['score']}/${at['total_marks']}',
                                       style: TextStyle(
                                         fontWeight: FontWeight.w600,
                                         color: Theme.of(context)
@@ -207,10 +257,11 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
   Future<void> _finish() async {
     setState(() => _finished = true);
     try {
-      await Backend.instance.quizzes.saveAttempt(
-        widget.quiz['id'] as String,
-        score: _score,
-        total: _questions.length,
+      await ApiQuizService.instance.saveAttempt(
+        quizId: (widget.quiz['id'] as int),
+        score: _score.toDouble(),
+        totalMarks: _questions.length.toDouble(),
+        answers: _picked,
       );
     } catch (_) {
       if (mounted) setState(() => _saveFailed = true);

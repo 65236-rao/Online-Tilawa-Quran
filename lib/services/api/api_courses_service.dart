@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import 'api_auth_service.dart';
+import '../../config/api_config.dart';
 
 class ApiCoursesService {
   ApiCoursesService._();
@@ -12,7 +12,7 @@ class ApiCoursesService {
   Future<List<Map<String, dynamic>>> getPublishedCourses() async {
     final response = await http
         .get(
-          Uri.parse('${ApiAuthService.baseUrl}/api/courses'),
+          Uri.parse('${ApiConfig.baseUrl}/api/courses'),
           headers: {'Content-Type': 'application/json'},
         )
         .timeout(const Duration(seconds: 15));

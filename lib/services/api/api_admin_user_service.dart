@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'api_auth_service.dart';
+import '../../config/api_config.dart';
 
 class ApiAdminUserService {
   ApiAdminUserService._();
@@ -27,7 +27,7 @@ class ApiAdminUserService {
 
     final response = await http
         .get(
-          Uri.parse('${ApiAuthService.baseUrl}/api/users'),
+          Uri.parse('${ApiConfig.baseUrl}/api/users'),
           headers: {'Authorization': 'Bearer $token'},
         )
         .timeout(const Duration(seconds: 15));
@@ -51,7 +51,7 @@ class ApiAdminUserService {
 
     final response = await http
         .post(
-          Uri.parse('${ApiAuthService.baseUrl}/api/auth/create-teacher'),
+          Uri.parse('${ApiConfig.baseUrl}/api/auth/create-teacher'),
           headers: {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $token',
@@ -86,7 +86,7 @@ class ApiAdminUserService {
 
     final response = await http
         .patch(
-          Uri.parse('${ApiAuthService.baseUrl}/api/users/$userId/status'),
+          Uri.parse('${ApiConfig.baseUrl}/api/users/$userId/status'),
           headers: {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $token',

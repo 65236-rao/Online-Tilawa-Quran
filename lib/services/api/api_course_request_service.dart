@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'api_auth_service.dart';
+import '../../config/api_config.dart';
 
 class ApiCourseRequestService {
   ApiCourseRequestService._();
@@ -36,7 +36,7 @@ class ApiCourseRequestService {
   }) async {
     final response = await http
         .post(
-          Uri.parse('${ApiAuthService.baseUrl}/api/course-requests'),
+          Uri.parse('${ApiConfig.baseUrl}/api/course-requests'),
           headers: await _headers(),
           body: jsonEncode({
             'title': title,
@@ -59,7 +59,7 @@ class ApiCourseRequestService {
   Future<List<Map<String, dynamic>>> getMine() async {
     final response = await http
         .get(
-          Uri.parse('${ApiAuthService.baseUrl}/api/course-requests/mine'),
+          Uri.parse('${ApiConfig.baseUrl}/api/course-requests/mine'),
           headers: await _headers(),
         )
         .timeout(const Duration(seconds: 15));
@@ -77,7 +77,7 @@ class ApiCourseRequestService {
   Future<List<Map<String, dynamic>>> getAllRequests() async {
     final response = await http
         .get(
-          Uri.parse('${ApiAuthService.baseUrl}/api/course-requests/admin/all'),
+          Uri.parse('${ApiConfig.baseUrl}/api/course-requests/admin/all'),
           headers: await _headers(),
         )
         .timeout(const Duration(seconds: 15));
@@ -103,7 +103,7 @@ class ApiCourseRequestService {
     final response = await http
         .patch(
           Uri.parse(
-            '${ApiAuthService.baseUrl}/api/course-requests/admin/$requestId/status',
+            '${ApiConfig.baseUrl}/api/course-requests/admin/$requestId/status',
           ),
           headers: await _headers(),
           body: jsonEncode({'status': status}),

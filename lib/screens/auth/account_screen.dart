@@ -1,32 +1,34 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../../services/auth_service.dart';
 import '../../services/api/api_auth_service.dart';
 import '../../services/user_state_service.dart';
+import '../../theme/app_theme.dart';
 import '../profile/profile_screen.dart';
-import 'auth_screen.dart';
 
 class AccountScreen extends StatefulWidget {
-  final VoidCallback? onRoleChanged;
+  final String role;
+  final VoidCallback onSignOut;
 
-  const AccountScreen({super.key, this.onRoleChanged});
+  const AccountScreen({
+    super.key,
+    required this.role,
+    required this.onSignOut,
+  });
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
 }
 
 class _AccountScreenState extends State<AccountScreen> {
-  Future<void> _openAuth(bool register) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => AuthScreen(startOnRegister: register),
-      ),
-    );
+  bool _busy = false;
 
-    if (mounted) {
-      widget.onRoleChanged?.call();
-    }
+  String get _name {
+    final email = UserStateService.instance.rememberedEmail;
+    return email.isNotEmpty ? email.split('@')[0] : 'Quran Student';
+  }
+
+  String get _email {
+    return UserStateService.instance.rememberedEmail;
   }
 
   Future<void> _signOut() async {
@@ -35,16 +37,16 @@ class _AccountScreenState extends State<AccountScreen> {
     if (confirmed != true || !mounted) return;
 
     try {
-      await AuthService.instance.signOut();
+      setState(() => _busy = true);
       await ApiAuthService.instance.logout();
 
       if (!mounted) return;
 
-      widget.onRoleChanged?.call();
-
-      await _openAuth(false);
+      widget.onSignOut();
     } catch (e) {
       if (!mounted) return;
+
+      setState(() => _busy = false);
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not sign out. Please try again.')),
@@ -74,132 +76,32 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<User?>(
-      stream: AuthService.instance.userChanges,
-      initialData: AuthService.instance.currentUser,
-      builder: (context, snapshot) {
-        final user = snapshot.data;
-
-        if (user != null) {
-          return _SignedInView(
-            user: user,
-            onRoleChanged: widget.onRoleChanged,
-            onSignOut: _signOut,
-          );
-        }
-
-        return _SignedOutView(
-          onSignIn: () => _openAuth(false),
-          onRegister: () => _openAuth(true),
-        );
-      },
-    );
-  }
-}
-
-class _SignedOutView extends StatelessWidget {
-  final VoidCallback onSignIn;
-  final VoidCallback onRegister;
-
-  const _SignedOutView({required this.onSignIn, required this.onRegister});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Profile',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Icon(Icons.account_circle, size: 88, color: scheme.primary),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Sign in to your account',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'You can read the Quran without an account. '
-                    'Sign in to follow courses and keep your learning profile.',
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 24),
-                  FilledButton(
-                    onPressed: onSignIn,
-                    child: const Text('Sign in'),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton(
-                    onPressed: onRegister,
-                    child: const Text('Create account'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SignedInView extends StatelessWidget {
-  final User user;
-  final VoidCallback? onRoleChanged;
-  final VoidCallback onSignOut;
-
-  const _SignedInView({
-    required this.user,
-    this.onRoleChanged,
-    required this.onSignOut,
-  });
-
-  String get _name {
-    final n = user.displayName;
-    return (n == null || n.trim().isEmpty) ? 'Quran Student' : n.trim();
-  }
-
   Future<void> _showThemePicker(BuildContext context) async {
     final selected = await showModalBottomSheet<ThemeMode>(
       context: context,
       builder: (ctx) => SafeArea(
-        child: RadioGroup<ThemeMode>(
-          groupValue: UserStateService.instance.themeMode,
-          onChanged: (value) => Navigator.pop(ctx, value),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: const [
-              RadioListTile<ThemeMode>(
-                value: ThemeMode.light,
-                title: Text('Light'),
-              ),
-              RadioListTile<ThemeMode>(
-                value: ThemeMode.dark,
-                title: Text('Dark'),
-              ),
-              RadioListTile<ThemeMode>(
-                value: ThemeMode.system,
-                title: Text('System'),
-              ),
-            ],
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RadioListTile<ThemeMode>(
+              title: const Text('Light'),
+              value: ThemeMode.light,
+              groupValue: UserStateService.instance.themeMode,
+              onChanged: (value) => Navigator.pop(ctx, value),
+            ),
+            RadioListTile<ThemeMode>(
+              title: const Text('Dark'),
+              value: ThemeMode.dark,
+              groupValue: UserStateService.instance.themeMode,
+              onChanged: (value) => Navigator.pop(ctx, value),
+            ),
+            RadioListTile<ThemeMode>(
+              title: const Text('System'),
+              value: ThemeMode.system,
+              groupValue: UserStateService.instance.themeMode,
+              onChanged: (value) => Navigator.pop(ctx, value),
+            ),
+          ],
         ),
       ),
     );
@@ -208,69 +110,10 @@ class _SignedInView extends StatelessWidget {
     }
   }
 
-  Future<void> _confirmDelete(BuildContext context) async {
-    final controller = TextEditingController();
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete account?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'This permanently deletes your account. This cannot be undone. '
-              'Enter your password to confirm.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Password'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-
-    final password = controller.text;
-    controller.dispose();
-
-    if (confirmed != true || !context.mounted) return;
-
-    final result = await AuthService.instance.deleteAccount(password);
-
-    if (!context.mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          result.ok
-              ? 'Your account has been deleted.'
-              : (result.message ?? 'Could not delete the account.'),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final initial = String.fromCharCode(_name.runes.first).toUpperCase();
+    final initial = _name.isNotEmpty ? String.fromCharCode(_name.runes.first).toUpperCase() : 'Q';
 
     return Scaffold(
       appBar: AppBar(
@@ -303,37 +146,16 @@ class _SignedInView extends StatelessWidget {
               style: Theme.of(context).textTheme.titleLarge
                   ?.copyWith(fontWeight: FontWeight.bold),
             ),
-            Text(user.email ?? '', textAlign: TextAlign.center),
-            if (!user.emailVerified) ...[
-              const SizedBox(height: 12),
-              Card(
-                color: scheme.tertiaryContainer,
-                child: ListTile(
-                  leading: const Icon(Icons.mark_email_unread_outlined),
-                  title: const Text('Email not verified'),
-                  subtitle: const Text('Check your inbox for the link.'),
-                  trailing: TextButton(
-                    onPressed: () async {
-                      final result = await AuthService.instance
-                          .resendVerification();
-
-                      if (!context.mounted) return;
-
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            result.ok
-                                ? 'Verification email sent.'
-                                : (result.message ?? 'Could not send email.'),
-                          ),
-                        ),
-                      );
-                    },
-                    child: const Text('Resend'),
-                  ),
-                ),
-              ),
+            if (_email.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(_email, textAlign: TextAlign.center),
             ],
+            const SizedBox(height: 8),
+            Text(
+              'Role: ${widget.role[0].toUpperCase()}${widget.role.substring(1)}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
             const SizedBox(height: 20),
             Card(
               child: ListTile(
@@ -344,7 +166,7 @@ class _SignedInView extends StatelessWidget {
                   MaterialPageRoute<void>(
                     builder: (_) => ProfileScreen(
                       studentName: _name,
-                      email: user.email ?? '',
+                      email: _email,
                     ),
                   ),
                 ),
@@ -367,17 +189,7 @@ class _SignedInView extends StatelessWidget {
               child: ListTile(
                 leading: const Icon(Icons.logout),
                 title: const Text('Sign out'),
-                onTap: onSignOut,
-              ),
-            ),
-            Card(
-              child: ListTile(
-                leading: Icon(Icons.delete_forever, color: scheme.error),
-                title: Text(
-                  'Delete account',
-                  style: TextStyle(color: scheme.error),
-                ),
-                onTap: () => _confirmDelete(context),
+                onTap: _busy ? null : _signOut,
               ),
             ),
           ],

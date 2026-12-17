@@ -1,10 +1,7 @@
 import 'dart:async';
 
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
-import 'firebase_options.dart';
 import 'screens/admin/admin_enrollments_screen.dart';
 import 'screens/auth/account_screen.dart';
 import 'screens/auth/auth_screen.dart';
@@ -15,37 +12,15 @@ import 'screens/quran/surah_list_screen.dart';
 import 'screens/splash/splash_screen.dart';
 import 'screens/teacher/teacher_hub_screen.dart';
 import 'screens/welcome/welcome_screen.dart';
-import 'services/auth_service.dart';
-import 'services/backend/backend.dart';
-import 'services/quran_repository.dart';
-import 'services/recitation_service.dart';
+import 'services/api/api_auth_service.dart';
 import 'services/user_state_service.dart';
 import 'theme/app_brand.dart';
 import 'theme/app_theme.dart';
 import 'theme/brand_mark.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-  } catch (e) {
-    debugPrint('Firebase initialization failed: $e');
-  }
-
-  await UserStateService.instance.init();
-  await RecitationService.instance.init();
-
   runApp(const MyApp());
-
-  QuranRepository.instance.load().then<void>(
-    (_) {},
-    onError: (Object e) {
-      debugPrint('Quran data preload failed: $e');
-    },
-  );
 }
 
 class MyApp extends StatelessWidget {
@@ -79,22 +54,26 @@ class _Root extends StatefulWidget {
 class _RootState extends State<_Root> {
   _Stage _stage = _Stage.splash;
   int _appIndex = 0;
+  bool _isGuest = true;
+  String? _role;
 
-  Future<void> _afterSplash() async {
-    final user = AuthService.instance.currentUser;
-    final isGuest = user == null;
+  @override
+  void initState() {
+    super.initState();
+    _loadAuthState();
+  }
 
-    final seen = UserStateService.instance.welcomeSeen || user != null;
+  Future<void> _loadAuthState() async {
+    final role = await ApiAuthService.instance.getCurrentRole();
 
     if (!mounted) return;
 
     setState(() {
-      _isGuest = isGuest;
-      _stage = seen ? _Stage.app : _Stage.welcome;
+      _role = role;
+      _isGuest = role == null;
+      _stage = _isGuest ? _Stage.welcome : _Stage.app;
     });
   }
-
-  bool _isGuest = true;
 
   void _enterApp({int index = 0, bool guest = false}) {
     UserStateService.instance.setWelcomeSeen();
@@ -105,11 +84,22 @@ class _RootState extends State<_Root> {
     });
   }
 
+  Future<void> _signOut() async {
+    await ApiAuthService.instance.logout();
+    if (!mounted) return;
+    setState(() {
+      _role = null;
+      _isGuest = true;
+      _appIndex = 0;
+      _stage = _Stage.app;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     switch (_stage) {
       case _Stage.splash:
-        return SplashScreen(onDone: _afterSplash);
+        return SplashScreen(onDone: _loadAuthState);
       case _Stage.welcome:
         return WelcomeScreen(
           onEnterApp: () => _enterApp(guest: true),
@@ -117,7 +107,27 @@ class _RootState extends State<_Root> {
           onReadQuran: () => _enterApp(index: 0, guest: true),
         );
       case _Stage.app:
-        return MainShell(initialIndex: _appIndex, isGuest: _isGuest);
+        return MainShell(
+          initialIndex: _appIndex,
+          isGuest: _isGuest,
+          role: _role ?? 'student',
+          onSignOut: _signOut,
+          onOpenSignIn: _openSignIn,
+        );
+    }
+  }
+
+  Future<void> _openSignIn() async {
+    final signedIn = await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute<bool>(builder: (_) => const AuthScreen()));
+    if (signedIn == true) {
+      final role = await ApiAuthService.instance.getCurrentRole();
+      if (!mounted) return;
+      setState(() {
+        _role = role;
+        _isGuest = role == null;
+      });
     }
   }
 }
@@ -127,20 +137,27 @@ enum _UserRole { student, teacher, admin }
 class MainShell extends StatefulWidget {
   final int initialIndex;
   final bool isGuest;
-  const MainShell({super.key, this.initialIndex = 0, this.isGuest = false});
+  final String role;
+  final VoidCallback onSignOut;
+  final VoidCallback onOpenSignIn;
+
+  const MainShell({
+    super.key,
+    this.initialIndex = 0,
+    required this.isGuest,
+    required this.role,
+    required this.onSignOut,
+    required this.onOpenSignIn,
+  });
 
   @override
   State<MainShell> createState() => _MainShellState();
 }
 
 class _MainShellState extends State<MainShell> {
-  _UserRole _role = _UserRole.student;
-  bool _roleLoaded = false;
+  late _UserRole _role;
   late bool _isGuest;
   late int _index;
-
-  StreamSubscription<User?>? _authSub;
-  StreamSubscription<Map<String, dynamic>?>? _profileSub;
 
   late final Widget _home = HomeScreen(
     onOpenQuranTab: () => setState(() => _index = 1),
@@ -148,16 +165,15 @@ class _MainShellState extends State<MainShell> {
   );
 
   Widget get _quran =>
-      SurahListScreen(showSignIn: _isGuest, onSignIn: _openSignIn);
+      SurahListScreen(showSignIn: _isGuest, onSignIn: widget.onOpenSignIn);
   final Widget _courses = const CoursesScreen();
   final Widget _publicLearning = const PublicLearningScreen();
   final Widget _teacher = const TeacherHubScreen();
   final Widget _admin = const AdminEnrollmentsScreen();
 
   late final Widget _account = AccountScreen(
-    onRoleChanged: () {
-      _refreshRole(AuthService.instance.currentUser);
-    },
+    role: widget.role,
+    onSignOut: widget.onSignOut,
   );
 
   @override
@@ -165,90 +181,17 @@ class _MainShellState extends State<MainShell> {
     super.initState();
     _isGuest = widget.isGuest;
     _index = widget.initialIndex;
-
-    _authSub = AuthService.instance.userChanges.listen(_refreshRole);
-
-    _refreshRole(AuthService.instance.currentUser);
+    _role = _parseRole(widget.role);
   }
 
-  @override
-  void dispose() {
-    _authSub?.cancel();
-    _profileSub?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _refreshRole(User? user) async {
-    await _profileSub?.cancel();
-    if (!mounted) return;
-
-    if (user == null) {
-      setState(() {
-        _role = _UserRole.student;
-        _isGuest = true;
-        _index = 0;
-        _roleLoaded = true;
-      });
-      return;
-    }
-
-    setState(() => _roleLoaded = false);
-    _profileSub = Backend.instance.users
-        .watchProfile(user.uid)
-        .listen(
-          (profile) {
-            if (!mounted || AuthService.instance.currentUser?.uid != user.uid) {
-              return;
-            }
-
-            final role = switch (profile?['role']) {
-              'student' => _UserRole.student,
-              'teacher' => _UserRole.teacher,
-              'admin' => _UserRole.admin,
-              _ => null,
-            };
-
-            if (profile == null ||
-                profile['status'] != 'active' ||
-                role == null) {
-              setState(() {
-                _role = _UserRole.student;
-                _isGuest = true;
-                _index = 0;
-                _roleLoaded = true;
-              });
-              unawaited(AuthService.instance.signOut());
-              return;
-            }
-
-            setState(() {
-              if (_role != role || _isGuest) _index = 0;
-              _role = role;
-              _isGuest = false;
-              _roleLoaded = true;
-            });
-          },
-          onError: (Object error, StackTrace stackTrace) {
-            debugPrint('Could not validate Firebase account status: $error');
-            if (!mounted || AuthService.instance.currentUser?.uid != user.uid) {
-              return;
-            }
-            setState(() {
-              _role = _UserRole.student;
-              _isGuest = true;
-              _index = 0;
-              _roleLoaded = true;
-            });
-          },
-        );
-  }
-
-  Future<void> _openSignIn() async {
-    final signedIn = await Navigator.of(
-      context,
-    ).push<bool>(MaterialPageRoute<bool>(builder: (_) => const AuthScreen()));
-    if (signedIn == true) {
-      await _refreshRole(AuthService.instance.currentUser);
+  _UserRole _parseRole(String role) {
+    switch (role) {
+      case 'teacher':
+        return _UserRole.teacher;
+      case 'admin':
+        return _UserRole.admin;
+      default:
+        return _UserRole.student;
     }
   }
 
@@ -350,10 +293,6 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_roleLoaded) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-
     final pages = _pages;
     final destinations = _destinations;
 
@@ -384,9 +323,6 @@ class _MainShellState extends State<MainShell> {
                   selectedIndex: _index.clamp(0, railDestinations.length - 1),
                   onDestinationSelected: (i) {
                     setState(() => _index = i);
-                    if (i == destinations.length - 1) {
-                      _refreshRole(AuthService.instance.currentUser);
-                    }
                   },
                   labelType: NavigationRailLabelType.all,
                   minWidth: 92,
@@ -443,9 +379,6 @@ class _MainShellState extends State<MainShell> {
             selectedIndex: _index.clamp(0, destinations.length - 1),
             onDestinationSelected: (i) {
               setState(() => _index = i);
-              if (i == destinations.length - 1) {
-                _refreshRole(AuthService.instance.currentUser);
-              }
             },
             destinations: destinations,
           ),

@@ -1,19 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../services/backend/backend.dart';
-import '../../services/backend/course_mapper.dart';
+import '../../config/api_config.dart';
+import '../../services/api/api_enrollment_service.dart';
+import '../../services/api/api_lesson_service.dart';
 
-class _Enrolled {
-  final Map<String, dynamic> course;
-  final Map<String, dynamic> enrollment;
-  final List<Map<String, dynamic>> lessons;
-  _Enrolled(this.course, this.enrollment, this.lessons);
-
-  double get progress => (enrollment['progress'] as num?)?.toDouble() ?? 0.0;
-  int get done => (enrollment['lessonsCompleted'] as num?)?.toInt() ?? 0;
-}
-
-/// Student: courses I enrolled in, with lesson checklist and progress.
 class StudentMyCoursesScreen extends StatefulWidget {
   const StudentMyCoursesScreen({super.key});
 
@@ -24,7 +18,7 @@ class StudentMyCoursesScreen extends StatefulWidget {
 class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
   bool _loading = true;
   String? _message;
-  List<_Enrolled> _items = [];
+  List<Map<String, dynamic>> _items = [];
 
   @override
   void initState() {
@@ -37,34 +31,37 @@ class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
       _loading = true;
       _message = null;
     });
-    if (!backendReady || Backend.instance.uid == null) {
-      setState(() {
-        _loading = false;
-        _message = 'Please sign in from the Profile tab to see your courses.';
-      });
-      return;
-    }
+
     try {
-      final enr = (await Backend.instance.enrollments.watchMine().first)
-          .where(
-            (enrollment) =>
-                [
-                  'approved',
-                  'enrolled',
-                  'in_progress',
-                  'completed',
-                ].contains(enrollment['status']) ||
-                enrollment['status'] == null,
-          )
+      final enrollments = await ApiEnrollmentService.instance.getMyEnrollments();
+      final approved = enrollments
+          .where((e) =>
+              ['approved', 'enrolled', 'in_progress', 'completed']
+                  .contains(e['status']) ||
+              e['status'] == null)
           .toList();
-      final items = <_Enrolled>[];
-      for (final e in enr) {
-        final id = e['courseId'].toString();
-        final c = await Backend.instance.courses.byId(id);
-        if (c == null) continue;
-        final lessons = await Backend.instance.courses.publishedLessons(id);
-        items.add(_Enrolled(c, e, lessons));
+
+      final items = <Map<String, dynamic>>[];
+      for (final e in approved) {
+        final courseId = e['course_id'];
+        if (courseId == null) continue;
+
+        try {
+          final courseResp = await httpGetCourse(courseId);
+          if (courseResp == null) continue;
+
+          final lessons = await ApiLessonService.instance.getLessons(courseId);
+
+          items.add({
+            'course': courseResp,
+            'enrollment': e,
+            'lessons': lessons,
+          });
+        } catch (_) {
+          continue;
+        }
       }
+
       if (!mounted) return;
       setState(() {
         _items = items;
@@ -73,9 +70,8 @@ class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
             ? 'You have not enrolled in any course yet. Open the Courses tab and tap Enroll.'
             : null;
       });
-    } catch (error, stackTrace) {
-      debugPrint('My Courses Firestore load failed: $error');
-      debugPrintStack(stackTrace: stackTrace);
+    } catch (error) {
+      debugPrint('My Courses load failed: $error');
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -84,7 +80,26 @@ class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
     }
   }
 
-  Future<void> _open(_Enrolled item) async {
+  Future<Map<String, dynamic>?> httpGetCourse(int courseId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('api_token');
+    if (token == null || token.isEmpty) return null;
+
+    final response = await http
+        .get(
+          Uri.parse('${ApiConfig.baseUrl}/api/courses/$courseId'),
+          headers: {'Authorization': 'Bearer $token'},
+        )
+        .timeout(const Duration(seconds: 15));
+
+    final data = jsonDecode(response.body);
+    if (response.statusCode == 200 && data['success'] == true) {
+      return Map<String, dynamic>.from(data['course']);
+    }
+    return null;
+  }
+
+  Future<void> _open(Map<String, dynamic> item) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => _EnrolledCourseScreen(item: item)),
     );
@@ -120,6 +135,13 @@ class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, i) {
                           final it = _items[i];
+                          final course = it['course'] as Map<String, dynamic>;
+                          final enrollment = it['enrollment'] as Map<String, dynamic>;
+                          final lessons = it['lessons'] as List<Map<String, dynamic>>;
+
+                          final progress = enrollment['progress'] as num? ?? 0.0;
+                          final done = enrollment['lessons_completed'] as num? ?? 0;
+
                           return Card(
                             child: InkWell(
                               onTap: () => _open(it),
@@ -129,7 +151,7 @@ class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      (it.course['title'] ?? '').toString(),
+                                      (course['title'] ?? '').toString(),
                                       style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 15,
@@ -137,18 +159,15 @@ class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      (it.course['instructorName'] ?? '')
-                                          .toString(),
+                                      (course['teacher_name'] ?? '').toString(),
                                     ),
                                     const SizedBox(height: 10),
                                     LinearProgressIndicator(
-                                      value: it.progress
-                                          .clamp(0.0, 1.0)
-                                          .toDouble(),
+                                      value: (progress as double).clamp(0.0, 1.0),
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
-                                      '${it.done} of ${it.lessons.length} lessons • ${(it.progress * 100).round()}%',
+                                      '$done of ${lessons.length} lessons • ${(progress * 100).round()}%',
                                     ),
                                   ],
                                 ),
@@ -164,7 +183,7 @@ class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
 }
 
 class _EnrolledCourseScreen extends StatefulWidget {
-  final _Enrolled item;
+  final Map<String, dynamic> item;
   const _EnrolledCourseScreen({required this.item});
 
   @override
@@ -172,13 +191,9 @@ class _EnrolledCourseScreen extends StatefulWidget {
 }
 
 class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
-  late final Set<String> _done = {
-    for (final id
-        in (widget.item.enrollment['completedLessons'] as List? ?? []))
-      id.toString(),
-  };
+  late final Set<String> _done = {};
 
-  String get _courseId => widget.item.course['id'].toString();
+  String get _courseId => (widget.item['course'] as Map)['id'].toString();
 
   void _openLesson(Map<String, dynamic> lesson) {
     showDialog<void>(
@@ -188,24 +203,12 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
         content: SizedBox(
           width: 560,
           child: SingleChildScrollView(
-            child: Text(
-              [
-                if ((lesson['description'] ?? '').toString().isNotEmpty)
-                  lesson['description'].toString(),
-                if ((lesson['content'] ?? '').toString().isNotEmpty)
-                  lesson['content'].toString(),
-                if ((lesson['learningObjectives'] ?? '').toString().isNotEmpty)
-                  'Learning objectives:\n${lesson['learningObjectives']}',
-                if ((lesson['arabicText'] ?? '').toString().isNotEmpty)
-                  'Arabic text:\n${lesson['arabicText']}',
-                if ((lesson['translation'] ?? '').toString().isNotEmpty)
-                  'Translation or gloss:\n${lesson['translation']}',
-                if ((lesson['examples'] ?? '').toString().isNotEmpty)
-                  'Examples:\n${lesson['examples']}',
-                if ((lesson['exercises'] ?? '').toString().isNotEmpty)
-                  'Practice:\n${lesson['exercises']}',
-              ].join('\n\n'),
-            ),
+            child: Text([
+              if ((lesson['description'] ?? '').toString().isNotEmpty)
+                lesson['description'].toString(),
+              if ((lesson['content'] ?? '').toString().isNotEmpty)
+                lesson['content'].toString(),
+            ].join('\n\n')),
           ),
         ),
         actions: [
@@ -222,12 +225,10 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
     final before = Set<String>.of(_done);
     setState(() => value ? _done.add(lessonId) : _done.remove(lessonId));
     try {
-      await Backend.instance.enrollments.setCompleted(
-        _courseId,
-        _done.toList(),
-        widget.item.lessons.length,
-        lastLessonId: _done.isEmpty ? null : _done.last,
-      );
+      final courseId = int.tryParse(_courseId) ?? 0;
+      final lessons = (widget.item['lessons'] as List).length;
+
+      await httpCompleteEnrollment(courseId, _done.toList(), lessons);
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -238,6 +239,42 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not save your progress.')),
       );
+    }
+  }
+
+  Future<void> httpCompleteEnrollment(int courseId, List<String> completed, int totalLessons) async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('api_token');
+    if (token == null || token.isEmpty) return;
+
+    final enrollments = await ApiEnrollmentService.instance.getMyEnrollments();
+    final enrollment = enrollments.firstWhere(
+      (e) => e['course_id'] == courseId,
+      orElse: () => <String, dynamic>{},
+    );
+    final enrollmentId = enrollment['id'];
+
+    if (enrollmentId == null) return;
+
+    final progress = completed.length / totalLessons;
+    final response = await http
+        .patch(
+          Uri.parse('${ApiConfig.baseUrl}/api/enrollments/$enrollmentId/complete'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'lessons_completed': completed.length,
+            'progress': progress,
+            'status': completed.length >= totalLessons ? 'completed' : 'in_progress',
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+
+    final data = jsonDecode(response.body);
+    if (!(response.statusCode == 200 && data['success'] == true)) {
+      throw Exception(data['message'] ?? 'Failed to update progress.');
     }
   }
 
@@ -260,8 +297,33 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
       ),
     );
     if (ok != true) return;
+
     try {
-      await Backend.instance.enrollments.leave(_courseId);
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('api_token');
+      if (token == null || token.isEmpty) return;
+
+      final enrollments = await ApiEnrollmentService.instance.getMyEnrollments();
+      final enrollment = enrollments.firstWhere(
+        (e) => e['course_id'] == int.tryParse(_courseId),
+        orElse: () => <String, dynamic>{},
+      );
+      final enrollmentId = enrollment['id'];
+
+      if (enrollmentId == null) return;
+
+      final response = await http
+          .delete(
+            Uri.parse('${ApiConfig.baseUrl}/api/enrollments/$enrollmentId'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 15));
+
+      final data = jsonDecode(response.body);
+      if (!(response.statusCode == 200 && data['success'] == true)) {
+        throw Exception(data['message'] ?? 'Failed to leave course.');
+      }
+
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
       if (!mounted) return;
@@ -273,12 +335,13 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final lessons = widget.item.lessons;
+    final course = widget.item['course'] as Map<String, dynamic>;
+    final lessons = widget.item['lessons'] as List<Map<String, dynamic>>;
     final progress = lessons.isEmpty ? 0.0 : _done.length / lessons.length;
     Map<String, dynamic>? lastCompleted;
     if (_done.isNotEmpty) {
       for (final lesson in lessons) {
-        if (lesson['id'] == _done.last) {
+        if (lesson['id'].toString() == _done.last) {
           lastCompleted = lesson;
           break;
         }
@@ -286,13 +349,13 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
     }
     return Scaffold(
       appBar: AppBar(
-        title: Text((widget.item.course['title'] ?? '').toString()),
+        title: Text((course['title'] ?? '').toString()),
       ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text((widget.item.course['description'] ?? '').toString()),
+            Text((course['description'] ?? '').toString()),
             const SizedBox(height: 16),
             LinearProgressIndicator(value: progress.clamp(0.0, 1.0).toDouble()),
             const SizedBox(height: 6),
@@ -313,7 +376,7 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
             for (final l in lessons)
               Card(
                 child: CheckboxListTile(
-                  value: _done.contains(l['id']),
+                  value: _done.contains(l['id'].toString()),
                   onChanged: (v) => _toggle(l['id'].toString(), v ?? false),
                   title: Text((l['title'] ?? '').toString()),
                   subtitle: Text((l['description'] ?? '').toString()),

@@ -1,8 +1,6 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/quran_models.dart';
-import '../../services/auth_service.dart';
 import '../../services/quran_repository.dart';
 import '../../services/user_state_service.dart';
 import '../../theme/app_theme.dart';
@@ -184,48 +182,44 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _header(BuildContext context) {
-    return StreamBuilder<User?>(
-      stream: AuthService.instance.userChanges,
-      builder: (context, snap) {
-        final name = snap.data?.displayName?.trim() ?? '';
-        return Row(
-          children: [
-            const TilawaBrandMark(size: 42),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Assalamu Alaikum',
-                    style: TextStyle(color: AppColors.muted, fontSize: 14),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    name.isEmpty ? 'Welcome' : name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.ink,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
+    final email = UserStateService.instance.rememberedEmail;
+    final name = email.isNotEmpty ? email.split('@')[0] : '';
+    return Row(
+      children: [
+        const TilawaBrandMark(size: 42),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Assalamu Alaikum',
+                style: TextStyle(color: AppColors.muted, fontSize: 14),
               ),
-            ),
-            IconButton(
-              tooltip: 'Notifications',
-              onPressed: () => _notifications(context),
-              icon: const Icon(
-                Icons.notifications_none_rounded,
-                color: AppColors.emerald,
-                size: 28,
+              const SizedBox(height: 2),
+              Text(
+                name.isEmpty ? 'Welcome' : name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppColors.ink,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-            ),
-          ],
-        );
-      },
+            ],
+          ),
+        ),
+        IconButton(
+          tooltip: 'Notifications',
+          onPressed: () => _notifications(context),
+          icon: const Icon(
+            Icons.notifications_none_rounded,
+            color: AppColors.emerald,
+            size: 28,
+          ),
+        ),
+      ],
     );
   }
 

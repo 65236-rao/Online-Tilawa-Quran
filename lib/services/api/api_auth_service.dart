@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../config/api_config.dart';
+
 class ApiAuthResult {
   final bool ok;
   final String message;
@@ -15,11 +17,6 @@ class ApiAuthService {
 
   static final ApiAuthService instance = ApiAuthService._();
 
-  static const String baseUrl = String.fromEnvironment(
-    'TILAWA_API_URL',
-    defaultValue: 'http://localhost:5000',
-  );
-
   Future<ApiAuthResult> register({
     required String name,
     required String email,
@@ -30,7 +27,7 @@ class ApiAuthService {
     try {
       final response = await http
           .post(
-            Uri.parse('$baseUrl/api/auth/register'),
+            Uri.parse('${ApiConfig.baseUrl}/api/auth/register'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
               'full_name': name.trim(),
@@ -64,7 +61,7 @@ class ApiAuthService {
     try {
       final response = await http
           .post(
-            Uri.parse('$baseUrl/api/auth/login'),
+            Uri.parse('${ApiConfig.baseUrl}/api/auth/login'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'email': email.trim(), 'password': password}),
           )
@@ -95,6 +92,7 @@ class ApiAuthService {
 
         await prefs.setString('api_token', data['token']);
         await prefs.setString('api_role', role);
+        await prefs.setString('api_user_id', user['id']?.toString() ?? '');
 
         return ApiAuthResult(
           ok: true,
@@ -117,6 +115,11 @@ class ApiAuthService {
   Future<String?> getCurrentRole() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString('api_role');
+  }
+
+  Future<String?> getCurrentToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('api_token');
   }
 
   Future<void> logout() async {

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'api_auth_service.dart';
+import '../../config/api_config.dart';
 
 class ApiLessonService {
   ApiLessonService._();
@@ -20,7 +20,7 @@ class ApiLessonService {
 
     final response = await http
         .get(
-          Uri.parse('${ApiAuthService.baseUrl}/api/lessons/course/$courseId'),
+          Uri.parse('${ApiConfig.baseUrl}/api/lessons/course/$courseId'),
           headers: {
             'Authorization': 'Bearer $token',
             'Content-Type': 'application/json',
@@ -57,7 +57,7 @@ class ApiLessonService {
 
     final response = await http
         .post(
-          Uri.parse('${ApiAuthService.baseUrl}/api/lessons'),
+          Uri.parse('${ApiConfig.baseUrl}/api/lessons'),
           headers: {
             'Authorization': 'Bearer $token',
             'Content-Type': 'application/json',

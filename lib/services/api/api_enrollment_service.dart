@@ -1,10 +1,9 @@
-
-import 'dart:convert';
+﻿import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'api_auth_service.dart';
+import '../../config/api_config.dart';
 
 class ApiEnrollmentService {
   ApiEnrollmentService._();
@@ -22,7 +21,7 @@ class ApiEnrollmentService {
 
     final response = await http
         .post(
-          Uri.parse('${ApiAuthService.baseUrl}/api/enrollments'),
+          Uri.parse('${ApiConfig.baseUrl}/api/enrollments'),
           headers: {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $token',
@@ -52,7 +51,7 @@ class ApiEnrollmentService {
 
     final response = await http
         .get(
-          Uri.parse('${ApiAuthService.baseUrl}/api/enrollments/my'),
+          Uri.parse('${ApiConfig.baseUrl}/api/enrollments/my'),
           headers: {
             'Authorization': 'Bearer $token',
           },

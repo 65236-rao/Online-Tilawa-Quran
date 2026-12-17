@@ -1,30 +1,28 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'dart:convert';
 
-import '../../services/backend/backend.dart';
-import '../../services/backend/course_mapper.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../config/api_config.dart';
+import '../../services/api/api_assignment_service.dart';
+import '../../services/api/api_enrollment_service.dart';
 
 String _fmtDate(dynamic v) {
-  if (v is! Timestamp) return 'No due date';
-  const m = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  final d = v.toDate();
-  return '${d.day} ${m[d.month - 1]} ${d.year}';
+  if (v == null || v.toString().isEmpty) return 'No due date';
+  try {
+    final d = DateTime.tryParse(v.toString());
+    if (d == null) return 'No due date';
+    const m = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return '${d.day} ${m[d.month - 1]} ${d.year}';
+  } catch (_) {
+    return 'No due date';
+  }
 }
 
-/// One assignment together with my own submission (if any).
 class _Item {
   final Map<String, dynamic> assignment;
   final String courseTitle;
@@ -34,10 +32,10 @@ class _Item {
   bool get submitted => submission != null;
   bool get graded => submission?['grade'] != null;
   bool get overdue {
-    final due = assignment['dueDate'];
-    return !submitted &&
-        due is Timestamp &&
-        due.toDate().isBefore(DateTime.now());
+    final due = assignment['due_date'];
+    if (due == null || due.toString().isEmpty) return false;
+    final d = DateTime.tryParse(due.toString());
+    return !submitted && d != null && d.isBefore(DateTime.now());
   }
 }
 
@@ -52,7 +50,7 @@ class StudentAssignmentsScreen extends StatefulWidget {
 
 class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
   bool _loading = true;
-  String? _message; // shown instead of the list (sign in / error / empty)
+  String? _message;
   List<_Item> _items = [];
 
   @override
@@ -66,27 +64,17 @@ class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
       _loading = true;
       _message = null;
     });
-    if (!backendReady || Backend.instance.uid == null) {
-      setState(() {
-        _loading = false;
-        _message =
-            'Please sign in from the Profile tab to see your assignments.';
-      });
-      return;
-    }
+
     try {
-      final enrollments = await Backend.instance.enrollments.watchMine().first;
+      final enrollments = await ApiEnrollmentService.instance.getMyEnrollments();
       final approved = enrollments.where(
         (e) =>
-            [
-              'approved',
-              'enrolled',
-              'in_progress',
-              'completed',
-            ].contains(e['status']) ||
+            ['approved', 'enrolled', 'in_progress', 'completed']
+                .contains(e['status']) ||
             e['status'] == null,
       );
-      final ids = [for (final e in approved) e['courseId'].toString()];
+      final ids = [for (final e in approved) e['course_id']];
+      ids.removeWhere((id) => id == null);
       if (ids.isEmpty) {
         setState(() {
           _loading = false;
@@ -95,28 +83,43 @@ class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
         });
         return;
       }
-      final courses = await Backend.instance.courses.watchPublished().first;
-      final titles = {
-        for (final c in courses)
-          c['id'].toString(): (c['title'] ?? '').toString(),
-      };
-      ids.removeWhere((id) => !titles.containsKey(id));
-      final rows = await Backend.instance.assignments.forCourses(ids);
-      rows.sort((a, b) {
-        final x = a['dueDate'], y = b['dueDate'];
-        if (x is Timestamp && y is Timestamp) return x.compareTo(y);
+
+      final courseIds = ids.cast<int>().toSet().toList();
+      final titles = <int, String>{};
+      for (final cid in courseIds) {
+        try {
+          final resp = await httpGetCourse(cid);
+          if (resp != null) {
+            titles[cid] = (resp['title'] ?? '').toString();
+          }
+        } catch (_) {}
+      }
+
+      final items = <_Item>[];
+      for (final cid in courseIds) {
+        try {
+          final rows = await ApiAssignmentService.instance.getForCourse(cid);
+          for (final a in rows) {
+            Map<String, dynamic>? sub;
+            try {
+              sub = await ApiAssignmentService.instance.mySubmission(a['id']);
+            } catch (_) {}
+            items.add(_Item(a, titles[cid] ?? '', sub));
+          }
+        } catch (_) {}
+      }
+
+      items.sort((a, b) {
+        final x = a.assignment['due_date'];
+        final y = b.assignment['due_date'];
+        if (x != null && y != null) {
+          final dx = DateTime.tryParse(x.toString());
+          final dy = DateTime.tryParse(y.toString());
+          if (dx != null && dy != null) return dx.compareTo(dy);
+        }
         return 0;
       });
-      final items = <_Item>[];
-      for (final a in rows) {
-        Map<String, dynamic>? sub;
-        try {
-          sub = await Backend.instance.assignments.mySubmission(
-            a['id'] as String,
-          );
-        } catch (_) {}
-        items.add(_Item(a, titles[a['courseId']] ?? '', sub));
-      }
+
       if (!mounted) return;
       setState(() {
         _items = items;
@@ -132,6 +135,25 @@ class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
         _message = 'Could not load assignments. Pull down to try again.';
       });
     }
+  }
+
+  Future<Map<String, dynamic>?> httpGetCourse(int courseId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('api_token');
+    if (token == null || token.isEmpty) return null;
+
+    final response = await http
+        .get(
+          Uri.parse('${ApiConfig.baseUrl}/api/courses/$courseId'),
+          headers: {'Authorization': 'Bearer $token'},
+        )
+        .timeout(const Duration(seconds: 15));
+
+    final data = jsonDecode(response.body);
+    if (response.statusCode == 200 && data['success'] == true) {
+      return Map<String, dynamic>.from(data['course']);
+    }
+    return null;
   }
 
   Future<void> _open(_Item item) async {
@@ -196,7 +218,7 @@ class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
                               ),
                               subtitle: Text(
                                 '${it.courseTitle.isEmpty ? '' : '${it.courseTitle} • '}'
-                                'Due ${_fmtDate(it.assignment['dueDate'])}',
+                                'Due ${_fmtDate(it.assignment['due_date'])}',
                               ),
                               trailing: Text(
                                 status,
@@ -233,7 +255,7 @@ class _AssignmentDetailScreenState extends State<_AssignmentDetailScreen> {
   void initState() {
     super.initState();
     _answer = TextEditingController(
-      text: (widget.item.submission?['text'] ?? '').toString(),
+      text: (widget.item.submission?['submission_text'] ?? '').toString(),
     );
   }
 
@@ -255,9 +277,13 @@ class _AssignmentDetailScreenState extends State<_AssignmentDetailScreen> {
     }
     setState(() => _saving = true);
     try {
-      await Backend.instance.assignments.submit(
-        widget.item.assignment['id'] as String,
-        text: text,
+      final assignmentId = widget.item.assignment['id'];
+      if (assignmentId is! int) {
+        throw Exception('Invalid assignment ID.');
+      }
+      await ApiAssignmentService.instance.submitAssignment(
+        assignmentId: assignmentId,
+        submissionText: text,
       );
       messenger.showSnackBar(
         const SnackBar(content: Text('Your work has been submitted.')),
@@ -288,10 +314,10 @@ class _AssignmentDetailScreenState extends State<_AssignmentDetailScreen> {
             if (widget.item.courseTitle.isNotEmpty)
               Text(widget.item.courseTitle, style: textTheme.labelLarge),
             const SizedBox(height: 4),
-            Text('Due ${_fmtDate(a['dueDate'])}', style: textTheme.bodyMedium),
+            Text('Due ${_fmtDate(a['due_date'])}', style: textTheme.bodyMedium),
             const SizedBox(height: 16),
             Text(
-              (a['description'] ?? 'No description provided.').toString(),
+              (a['instructions'] ?? 'No description provided.').toString(),
               style: textTheme.bodyLarge,
             ),
             if (widget.item.graded) ...[
