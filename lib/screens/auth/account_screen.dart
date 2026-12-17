@@ -7,7 +7,7 @@ import '../profile/profile_screen.dart';
 
 class AccountScreen extends StatefulWidget {
   final String role;
-  final VoidCallback onSignOut;
+  final Future<void> Function() onSignOut;
 
   const AccountScreen({
     super.key,
@@ -42,7 +42,7 @@ class _AccountScreenState extends State<AccountScreen> {
 
       if (!mounted) return;
 
-      widget.onSignOut();
+      await widget.onSignOut();
     } catch (e) {
       if (!mounted) return;
 

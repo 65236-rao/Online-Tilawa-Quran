@@ -25,4 +25,21 @@ class ApiCoursesService {
 
     throw Exception(data['message'] ?? 'Unable to load courses.');
   }
+
+  Future<void> deleteCourse(int id) async {
+    final response = await http
+        .delete(
+          Uri.parse('${ApiConfig.baseUrl}/api/courses/$id'),
+          headers: {'Content-Type': 'application/json'},
+        )
+        .timeout(const Duration(seconds: 15));
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return;
+    }
+
+    throw Exception(data['message'] ?? 'Unable to delete course.');
+  }
 }

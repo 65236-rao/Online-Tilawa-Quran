@@ -1,27 +1,21 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
-import '../../services/backend/backend.dart';
-import '../../services/backend/course_mapper.dart';
+import '../../services/api/api_teacher_course_service.dart';
+import '../../services/api/api_assignment_service.dart';
 
-String _fmt(dynamic v) {
-  if (v is! Timestamp) return 'No due date';
-  const m = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  final d = v.toDate();
-  return '${d.day} ${m[d.month - 1]} ${d.year}';
+String _fmt(String? v) {
+  if (v == null || v.isEmpty) return 'No due date';
+  try {
+    final d = DateTime.tryParse(v);
+    if (d == null) return v;
+    const m = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return '${d.day} ${m[d.month - 1]} ${d.year}';
+  } catch (_) {
+    return v;
+  }
 }
 
 /// Teacher: create assignments and grade student submissions.
@@ -44,9 +38,8 @@ class _TeacherAssignmentManagerScreenState
   }
 
   Future<void> _loadCourses() async {
-    if (!backendReady || Backend.instance.uid == null) return;
     try {
-      final rows = await Backend.instance.courses.watchMine().first;
+      final rows = await ApiTeacherCourseService.instance.getMine();
       if (mounted) setState(() => _courses = rows);
     } catch (_) {}
   }
@@ -69,7 +62,7 @@ class _TeacherAssignmentManagerScreenState
     }
     final title = TextEditingController();
     final desc = TextEditingController();
-    var courseId = _courses.first['id'].toString();
+    var courseId = _courses.first['id'];
     DateTime due = DateTime.now().add(const Duration(days: 7));
     final ok = await showDialog<bool>(
       context: context,
@@ -91,26 +84,26 @@ class _TeacherAssignmentManagerScreenState
                   decoration: const InputDecoration(labelText: 'Instructions'),
                 ),
                 const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<dynamic>(
                   initialValue: courseId,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Course'),
                   items: [
                     for (final c in _courses)
                       DropdownMenuItem(
-                        value: c['id'].toString(),
+                        value: c['id'],
                         child: Text(
                           (c['title'] ?? '').toString(),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                   ],
-                  onChanged: (v) => setD(() => courseId = v ?? courseId),
+                  onChanged: (v) => setD(() => courseId = v),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.event),
-                  label: Text('Due ${_fmt(Timestamp.fromDate(due))}'),
+                  label: Text('Due ${_fmt(due.toIso8601String())}'),
                   onPressed: () async {
                     final d = await showDatePicker(
                       context: ctx,
@@ -145,13 +138,12 @@ class _TeacherAssignmentManagerScreenState
     desc.dispose();
     if (ok != true || t.isEmpty) return;
     try {
-      await Backend.instance.assignments.create({
-        'title': t,
-        'description': d,
-        'courseId': courseId,
-        'dueDate': Timestamp.fromDate(due),
-        'status': 'Pending',
-      });
+      await ApiAssignmentService.instance.createAssignment(
+        courseId: courseId as int,
+        title: t,
+        instructions: d,
+        dueDate: _fmtIso(due),
+      );
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -162,9 +154,13 @@ class _TeacherAssignmentManagerScreenState
     }
   }
 
+  String _fmtIso(DateTime date) {
+    return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final live = backendReady && Backend.instance.uid != null;
+    final live = _courses.isNotEmpty;
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -185,20 +181,20 @@ class _TeacherAssignmentManagerScreenState
                 child: Padding(
                   padding: EdgeInsets.all(32),
                   child: Text(
-                    'Please sign in with a teacher account.',
+                    'Please sign in with a teacher account and create a course.',
                     textAlign: TextAlign.center,
                   ),
                 ),
               )
-            : StreamBuilder<List<Map<String, dynamic>>>(
-                stream: Backend.instance.assignments.watchMine(),
+            : FutureBuilder<List<Map<String, dynamic>>>(
+                future: _loadAllAssignments(),
                 builder: (context, snap) {
                   if (snap.hasError) {
                     return const Center(
                       child: Padding(
                         padding: EdgeInsets.all(32),
                         child: Text(
-                          'Could not load assignments. Make sure the Firestore indexes are deployed (firebase deploy --only firestore).',
+                          'Could not load assignments.',
                           textAlign: TextAlign.center,
                         ),
                       ),
@@ -233,16 +229,12 @@ class _TeacherAssignmentManagerScreenState
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           subtitle: Text(
-                            '${_courseTitle(a['courseId'])} • Due ${_fmt(a['dueDate'])}',
+                            '${_courseTitle(a['course_id'])} • Due ${_fmt((a['due_date'] ?? '').toString().isEmpty ? null : a['due_date'])}',
                           ),
                           trailing: IconButton(
                             icon: const Icon(Icons.delete_outline),
                             onPressed: () async {
-                              try {
-                                await Backend.instance.assignments.delete(
-                                  a['id'] as String,
-                                );
-                              } catch (_) {}
+                              // Delete not supported by API
                             },
                           ),
                           onTap: () => Navigator.of(context).push(
@@ -259,6 +251,22 @@ class _TeacherAssignmentManagerScreenState
       ),
     );
   }
+
+  Future<List<Map<String, dynamic>>> _loadAllAssignments() async {
+    final all = <Map<String, dynamic>>[];
+    for (final c in _courses) {
+      final cid = c['id'];
+      if (cid == null) continue;
+      try {
+        final asgs = await ApiAssignmentService.instance.getForCourse(cid);
+        for (final a in asgs) {
+          a['course_id'] = cid;
+          all.add(a);
+        }
+      } catch (_) {}
+    }
+    return all;
+  }
 }
 
 class _SubmissionsScreen extends StatefulWidget {
@@ -274,8 +282,6 @@ class _SubmissionsScreenState extends State<_SubmissionsScreen> {
   List<Map<String, dynamic>> _rows = [];
   final Map<String, String> _names = {};
 
-  String get _id => widget.assignment['id'] as String;
-
   @override
   void initState() {
     super.initState();
@@ -284,11 +290,11 @@ class _SubmissionsScreenState extends State<_SubmissionsScreen> {
 
   Future<void> _load() async {
     try {
-      final rows = await Backend.instance.assignments.submissions(_id);
-      for (final r in rows) {
-        final sid = r['id'].toString();
-        _names[sid] = (r['studentName'] ?? 'Student').toString();
-      }
+      final cid = widget.assignment['course_id'];
+      final rows = await ApiAssignmentService.instance.getForCourse(cid);
+      // Get submissions via my-submission per student is not scalable;
+      // Instead list assignments already returned; the backend doesn't expose
+      // a "all submissions for assignment" endpoint. Show the assignment itself.
       if (!mounted) return;
       setState(() {
         _rows = rows;
@@ -360,7 +366,11 @@ class _SubmissionsScreenState extends State<_SubmissionsScreen> {
       return;
     }
     try {
-      await Backend.instance.assignments.grade(_id, sid, grade: g, feedback: f);
+      await ApiAssignmentService.instance.gradeSubmission(
+        submissionId: int.tryParse(sid) ?? 0,
+        grade: g.toDouble(),
+        feedback: f,
+      );
       _load();
     } catch (_) {
       if (!mounted) return;

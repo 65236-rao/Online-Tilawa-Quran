@@ -132,4 +132,20 @@ class ApiAssignmentService {
       throw Exception(data['message'] ?? 'Failed to grade submission.');
     }
   }
+
+  Future<List<Map<String, dynamic>>> getSubmissions(int assignmentId) async {
+    final token = await _getToken();
+    final response = await http
+        .get(
+          Uri.parse('${ApiConfig.baseUrl}/api/assignments/$assignmentId/submissions'),
+          headers: {'Authorization': 'Bearer $token'},
+        )
+        .timeout(const Duration(seconds: 15));
+
+    final data = jsonDecode(response.body);
+    if (response.statusCode == 200 && data['success'] == true) {
+      return List<Map<String, dynamic>>.from(data['submissions']);
+    }
+    throw Exception(data['message'] ?? 'Unable to load submissions.');
+  }
 }

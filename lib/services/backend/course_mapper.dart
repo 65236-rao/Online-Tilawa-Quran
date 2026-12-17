@@ -1,11 +1,10 @@
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import '../api/api_lesson_service.dart';
 import '../../widgets/course_card.dart';
-import 'backend.dart';
 
-/// Checks whether Firebase is initialized.
-bool get backendReady => Firebase.apps.isNotEmpty;
+/// Backend is always ready when using the REST API.
+bool get backendReady => true;
 
 IconData iconForCategory(String category) {
   switch (category.toLowerCase()) {
@@ -20,7 +19,6 @@ IconData iconForCategory(String category) {
   }
 }
 
-/// Converts a MySQL course or Firestore course map into a Course.
 Course courseFromMap(Map<String, dynamic> m) {
   final title = (m['title'] ?? '').toString();
   final level = (m['level'] ?? 'Beginner').toString();
@@ -37,7 +35,7 @@ Course courseFromMap(Map<String, dynamic> m) {
   return Course(
     id: m['id']?.toString(),
     title: title,
-    instructor: (m['instructorName'] ?? 'Tilawa Academy').toString(),
+    instructor: (m['teacher_name'] ?? m['instructorName'] ?? 'Tilawa Academy').toString(),
     level: level,
     duration: (m['duration'] ?? 'Self-paced').toString(),
     category: category,
@@ -51,12 +49,14 @@ Course courseFromMap(Map<String, dynamic> m) {
   );
 }
 
-/// Loads lessons from Firestore when available.
 Future<Course> courseWithLessons(Course c) async {
-  if (c.id == null || !backendReady) return c;
+  if (c.id == null) return c;
 
   try {
-    final rows = await Backend.instance.courses.publishedLessons(c.id!);
+    final courseId = int.tryParse(c.id!) ?? 0;
+    if (courseId == 0) return c;
+
+    final rows = await ApiLessonService.instance.getLessons(courseId);
 
     return Course(
       id: c.id,
@@ -75,8 +75,8 @@ Future<Course> courseWithLessons(Course c) async {
           .map(
             (l) => CourseLesson(
               title: (l['title'] ?? '').toString(),
-              duration: (l['duration'] ?? '').toString(),
-              isPreview: l['isPreview'] == true,
+              duration: '',
+              isPreview: false,
             ),
           )
           .toList(),

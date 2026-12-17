@@ -1,10 +1,12 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
-import '../../services/backend/backend.dart';
+import '../../services/api/api_admin_enrollment_service.dart';
+import '../../services/api/api_admin_user_service.dart';
+import '../../services/api/api_course_request_service.dart';
+import '../../services/api/api_progress_service.dart';
+import '../../services/api/api_teacher_course_service.dart';
 import '../../theme/app_theme.dart';
 import 'admin_courses_screen.dart';
-import 'admin_firestore_enrollments_screen.dart';
 
 class AdminEnrollmentsScreen extends StatelessWidget {
   const AdminEnrollmentsScreen({super.key});
@@ -12,7 +14,7 @@ class AdminEnrollmentsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 7,
+      length: 6,
       child: Scaffold(
         backgroundColor: AppColors.ivory,
         appBar: AppBar(
@@ -26,10 +28,6 @@ class AdminEnrollmentsScreen extends StatelessWidget {
               Tab(icon: Icon(Icons.assignment), text: 'Enrollments'),
               Tab(icon: Icon(Icons.library_add_check), text: 'Course Requests'),
               Tab(icon: Icon(Icons.menu_book), text: 'Courses & Lessons'),
-              Tab(
-                icon: Icon(Icons.fact_check_outlined),
-                text: 'Firestore Requests',
-              ),
             ],
           ),
         ),
@@ -41,7 +39,6 @@ class AdminEnrollmentsScreen extends StatelessWidget {
             AdminEnrollmentsTab(),
             AdminCourseRequestsTab(),
             AdminCoursesScreen(),
-            AdminFirestoreEnrollmentsScreen(),
           ],
         ),
       ),
@@ -60,105 +57,124 @@ class AdminOverviewTab extends StatefulWidget {
 
 class _AdminOverviewTabState extends State<AdminOverviewTab> {
   late Future<_AdminSummary> _summary;
+  Map<String, dynamic>? _progressStats;
 
   @override
   void initState() {
     super.initState();
     _summary = _loadSummary();
+    _loadProgressStats();
+  }
+
+  Future<void> _loadProgressStats() async {
+    try {
+      final data = await apiProgressService.getAdminOverview();
+      if (!mounted) return;
+      setState(() {
+        _progressStats = data;
+      });
+    } catch (e) {
+      debugPrint('Failed to load progress stats: $e');
+    }
+  }
+
+  List<Widget> _buildProgressStatsWidgets() {
+    if (_progressStats == null) return [];
+
+    return [
+      const SizedBox(height: 18),
+      const Text(
+        'Learning Progress Overview',
+        style: TextStyle(
+          color: AppColors.ink,
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      const SizedBox(height: 12),
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth > 720 ? 4 : 2;
+
+          return GridView.count(
+            crossAxisCount: columns,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            childAspectRatio: 1.5,
+            children: [
+              _AdminMetric(
+                title: 'Total Lessons',
+                value: '${_progressStats!['total_lessons'] ?? 0}',
+                icon: Icons.menu_book_outlined,
+                color: AppColors.emerald,
+              ),
+              _AdminMetric(
+                title: 'Completed Lessons',
+                value: '${_progressStats!['completed_lessons'] ?? 0}',
+                icon: Icons.check_circle_outlined,
+                color: AppColors.emerald,
+              ),
+              _AdminMetric(
+                title: 'In Progress',
+                value: '${_progressStats!['in_progress_lessons'] ?? 0}',
+                icon: Icons.play_circle_outlined,
+                color: AppColors.gold,
+              ),
+              _AdminMetric(
+                title: 'Avg Completion',
+                value: '${(_progressStats!['average_completion'] as num?)?.round() ?? 0}%',
+                icon: Icons.trending_up_outlined,
+                color: AppColors.secondaryGreen,
+              ),
+            ],
+          );
+        },
+      ),
+    ];
   }
 
   Future<_AdminSummary> _loadSummary() async {
-    final db = FirebaseFirestore.instance;
-    late final List<AggregateQuerySnapshot> counts;
-    try {
-      counts = await Future.wait([
-        db
-            .collection('users')
-            .where('role', isEqualTo: 'student')
-            .count()
-            .get(),
-        db
-            .collection('users')
-            .where('role', isEqualTo: 'teacher')
-            .count()
-            .get(),
-        db
-            .collection('users')
-            .where('status', isEqualTo: 'pending')
-            .count()
-            .get(),
-        db.collection('courses').count().get(),
-        db
-            .collection('courses')
-            .where('published', isEqualTo: true)
-            .count()
-            .get(),
-        db.collectionGroup('lessons').count().get(),
-        db
-            .collectionGroup('lessons')
-            .where('reviewStatus', isEqualTo: 'pending')
-            .count()
-            .get(),
-        db.collection('enrollments').count().get(),
-        db
-            .collection('enrollments')
-            .where('status', isEqualTo: 'pending')
-            .count()
-            .get(),
-      ]);
-    } on FirebaseException catch (error, stackTrace) {
-      debugPrint(
-        'Admin overview Firestore query failed '
-        '(code: ${error.code}): ${error.message}',
-      );
-      debugPrintStack(stackTrace: stackTrace);
-      rethrow;
-    } catch (error, stackTrace) {
-      debugPrint('Admin overview data load failed: $error');
-      debugPrintStack(stackTrace: stackTrace);
-      rethrow;
+    final users = await ApiAdminUserService.instance.getAllUsers();
+    final enrollments = await ApiAdminEnrollmentService.instance.getAllEnrollments();
+    final courses = await ApiTeacherCourseService.instance.getMine();
+
+    int studentCount = 0;
+    int teacherCount = 0;
+    int pendingUsers = 0;
+    for (final u in users) {
+      final role = (u['role'] ?? '').toString();
+      final status = (u['status'] ?? '').toString();
+      if (role == 'student') studentCount++;
+      if (role == 'teacher') teacherCount++;
+      if (status == 'pending') pendingUsers++;
     }
 
-    int? legacyEnrollmentRequests;
-    int? legacyCourseProposals;
-    String? legacyError;
-    try {
-      final enrollments = await Backend.instance.enrollments.watchAll().first;
-      legacyEnrollmentRequests = enrollments
-          .where((request) => request['status'] == 'pending')
-          .length;
-    } catch (error, stackTrace) {
-      legacyError = error.toString();
-      debugPrint('Admin overview enrollment request load failed: $error');
-      debugPrintStack(stackTrace: stackTrace);
-    }
-    try {
-      final requests = await Backend.instance.courseRequests.watchAll().first;
-      legacyCourseProposals = requests
-          .where((request) => request['status'] == 'pending')
-          .length;
-    } catch (error, stackTrace) {
-      legacyError = legacyError == null
-          ? error.toString()
-          : '$legacyError; $error';
-      debugPrint('Admin overview course request load failed: $error');
-      debugPrintStack(stackTrace: stackTrace);
+    int pendingEnrollments = 0;
+    for (final e in enrollments) {
+      if ((e['status'] ?? '').toString() == 'pending') pendingEnrollments++;
     }
 
-    int value(int index) => counts[index].count ?? 0;
+    int courseCount = courses.length;
+    int publishedCount = 0;
+    for (final c in courses) {
+      if ((c['status'] ?? '').toString() == 'published') publishedCount++;
+    }
+
     return _AdminSummary(
-      studentCount: value(0),
-      teacherCount: value(1),
-      pendingUsers: value(2),
-      courseCount: value(3),
-      publishedCourseCount: value(4),
-      lessonCount: value(5),
-      pendingLessons: value(6),
-      enrollmentCount: value(7),
-      pendingFirestoreEnrollments: value(8),
-      legacyEnrollmentRequests: legacyEnrollmentRequests,
-      legacyCourseProposals: legacyCourseProposals,
-      legacyError: legacyError,
+      studentCount: studentCount,
+      teacherCount: teacherCount,
+      pendingUsers: pendingUsers,
+      courseCount: courseCount,
+      publishedCourseCount: publishedCount,
+      lessonCount: 0,
+      pendingLessons: 0,
+      enrollmentCount: enrollments.length,
+      pendingFirestoreEnrollments: pendingEnrollments,
+      legacyEnrollmentRequests: null,
+      legacyCourseProposals: null,
+      legacyError: null,
     );
   }
 
@@ -167,9 +183,7 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
     setState(() => _summary = refreshed);
     try {
       await refreshed;
-    } catch (_) {
-      // The FutureBuilder displays the logged failure and retry action.
-    }
+    } catch (_) {}
   }
 
   @override
@@ -290,7 +304,7 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
                         color: const Color(0xFFB07C19),
                       ),
                       _AdminMetric(
-                        title: 'Firestore courses',
+                        title: 'Courses',
                         value: '${summary.courseCount}',
                         icon: Icons.menu_book_outlined,
                         color: AppColors.emerald,
@@ -302,46 +316,23 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
                         color: AppColors.secondaryGreen,
                       ),
                       _AdminMetric(
-                        title: 'Firestore lessons',
-                        value: '${summary.lessonCount}',
-                        icon: Icons.library_books_outlined,
-                        color: AppColors.emerald,
-                      ),
-                      _AdminMetric(
-                        title: 'Lessons awaiting review',
-                        value: '${summary.pendingLessons}',
-                        icon: Icons.rate_review_outlined,
-                        color: const Color(0xFFB07C19),
-                      ),
-                      _AdminMetric(
-                        title: 'Firestore enrollments',
+                        title: 'Enrollments',
                         value: '${summary.enrollmentCount}',
                         icon: Icons.playlist_add_check_circle_outlined,
                         color: AppColors.emerald,
                       ),
                       _AdminMetric(
-                        title: 'Pending Firestore requests',
+                        title: 'Pending enrollments',
                         value: '${summary.pendingFirestoreEnrollments}',
-                        icon: Icons.playlist_add_check_circle_outlined,
+                        icon: Icons.pending_actions_outlined,
                         color: AppColors.emerald,
                       ),
-                      _AdminMetric(
-                        title: 'Pending SQL enrollments',
-                        value:
-                            summary.legacyEnrollmentRequests?.toString() ?? '—',
-                        icon: Icons.storage_outlined,
-                        color: AppColors.secondaryGreen,
-                      ),
-                      _AdminMetric(
-                        title: 'Pending SQL course proposals',
-                        value: summary.legacyCourseProposals?.toString() ?? '—',
-                        icon: Icons.library_add_check_outlined,
-                        color: AppColors.secondaryGreen,
-                      ),
-                    ],
-                  );
-                },
-              ),
+                      ],
+
+                    );
+                  },
+                ),
+                ..._buildProgressStatsWidgets(),
               const SizedBox(height: 18),
               Card(
                 child: Padding(
@@ -363,30 +354,13 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
                         count: summary.pendingUsers,
                       ),
                       _QueueSummary(
-                        label: 'Firestore enrollment requests',
+                        label: 'Pending enrollments',
                         count: summary.pendingFirestoreEnrollments,
-                      ),
-                      _QueueSummary(
-                        label: 'Teacher lesson submissions',
-                        count: summary.pendingLessons,
                       ),
                     ],
                   ),
                 ),
               ),
-              if (summary.legacyError != null) ...[
-                const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      'SQL-backed overview counts are unavailable. '
-                      '${summary.legacyError}',
-                      style: const TextStyle(color: AppColors.muted),
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         );
@@ -533,19 +507,14 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
     });
 
     try {
-      final result = await Backend.instance.users.listByRole(widget.role);
+      final all = await ApiAdminUserService.instance.getAllUsers();
 
       if (!mounted) return;
 
       setState(() {
-        users = result.map((data) {
-          return {
-            ...data,
-            'uid': data['id']?.toString() ?? '',
-            'full_name': data['name'] ?? data['full_name'] ?? 'Unknown',
-          };
-        }).toList();
-
+        users = all
+            .where((u) => (u['role'] ?? '').toString() == widget.role)
+            .toList();
         isLoading = false;
       });
     } catch (e) {
@@ -559,12 +528,11 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
   }
 
   Future<void> changeStatus(Map<String, dynamic> user, String status) async {
-    final uid = user['uid']?.toString();
-
-    if (uid == null || uid.isEmpty) return;
+    final uid = user['id'];
+    if (uid == null) return;
 
     final action = status == 'active'
-        ? 'Approve / Activate'
+        ? 'Activate'
         : status == 'rejected'
         ? 'Reject'
         : 'Deactivate';
@@ -573,7 +541,7 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('$action Account?'),
-        content: Text('Do you want to $action ${user['full_name']} account?'),
+        content: Text('Do you want to $action ${user['full_name'] ?? user['email']} account?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -590,7 +558,11 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
     if (confirmed != true) return;
 
     try {
-      await Backend.instance.users.setStatus(uid, status);
+      final int userId = int.tryParse(uid.toString()) ?? 0;
+      await ApiAdminUserService.instance.updateUserStatus(
+        userId: userId,
+        status: status,
+      );
 
       if (!mounted) return;
 
@@ -779,21 +751,62 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
     );
   }
 }
+
 // ENROLLMENT MANAGEMENT
 
-class AdminEnrollmentsTab extends StatelessWidget {
+class AdminEnrollmentsTab extends StatefulWidget {
   const AdminEnrollmentsTab({super.key});
 
-  Future<void> _review(
-    BuildContext context,
-    String id,
-    String status,
-  ) async {
+  @override
+  State<AdminEnrollmentsTab> createState() => _AdminEnrollmentsTabState();
+}
+
+class _AdminEnrollmentsTabState extends State<AdminEnrollmentsTab> {
+  List<Map<String, dynamic>> enrollments = [];
+  bool isLoading = true;
+  String? errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    loadEnrollments();
+  }
+
+  Future<void> loadEnrollments() async {
+    setState(() {
+      isLoading = true;
+      errorMessage = null;
+    });
+
     try {
-      await Backend.instance.enrollments.review(id, status);
+      final all = await ApiAdminEnrollmentService.instance.getAllEnrollments();
+
+      if (!mounted) return;
+
+      setState(() {
+        enrollments = all;
+        isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        errorMessage = e.toString();
+        isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _review(int id, String status) async {
+    try {
+      await ApiAdminEnrollmentService.instance.updateStatus(
+        enrollmentId: id,
+        status: status,
+      );
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('Enrollment $status.')));
+      await loadEnrollments();
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -816,152 +829,124 @@ class AdminEnrollmentsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<Map<String, dynamic>>>(
-      stream: Backend.instance.enrollments.watchAll(),
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.error_outline, size: 48, color: Colors.red),
-                  const SizedBox(height: 12),
-                  Text('Could not load enrollments: ${snapshot.error}',
-                      textAlign: TextAlign.center),
+    if (isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 48, color: Colors.red),
+              const SizedBox(height: 12),
+              Text('Could not load enrollments: $errorMessage',
+                  textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: loadEnrollments,
+                child: const Text('Try Again'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (enrollments.isEmpty) {
+      return const Center(child: Text('No enrollments found.'));
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: enrollments.length,
+      itemBuilder: (context, index) {
+        final enrollment = enrollments[index];
+        final studentId = (enrollment['student_id'] ?? '').toString();
+        final courseId = (enrollment['course_id'] ?? '').toString();
+        final status = (enrollment['status'] ?? 'pending').toString();
+
+        return Card(
+          margin: const EdgeInsets.only(bottom: 14),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const CircleAvatar(child: Icon(Icons.person)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            (enrollment['student_name'] ?? studentId).toString(),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                          if ((enrollment['student_email'] ?? '').toString().isNotEmpty)
+                            Text((enrollment['student_email'] ?? '').toString()),
+                        ],
+                      ),
+                    ),
+                    Chip(
+                      label: Text(
+                        status.toUpperCase(),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      backgroundColor: _statusColor(status),
+                    ),
+                  ],
+                ),
+                const Divider(height: 28),
+                Text(
+                  (enrollment['course_title'] ?? courseId).toString(),
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (status == 'pending') ...[
                   const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: () {},
-                    child: const Text('Try Again'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () => _review(int.tryParse(enrollment['id'].toString()) ?? 0, 'approved'),
+                          icon: const Icon(Icons.check),
+                          label: const Text('Approve'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.green,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _review(int.tryParse(enrollment['id'].toString()) ?? 0, 'rejected'),
+                          icon: const Icon(Icons.close),
+                          label: const Text('Reject'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.red,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-              ),
+              ],
             ),
-          );
-        }
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final enrollments = snapshot.data!;
-        if (enrollments.isEmpty) {
-          return const Center(child: Text('No enrollments found.'));
-        }
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: enrollments.length,
-          itemBuilder: (context, index) {
-            final enrollment = enrollments[index];
-            final studentId = (enrollment['studentId'] ?? '').toString();
-            final courseId = (enrollment['courseId'] ?? '').toString();
-            final status = (enrollment['status'] ?? 'pending').toString();
-
-            return FutureBuilder<List<Map<String, dynamic>?>>(
-              future: Future.wait([
-                Backend.instance.users.get(studentId),
-                Backend.instance.courses.byId(courseId),
-              ]),
-              builder: (context, detailSnapshot) {
-                final student = detailSnapshot.data?[0];
-                final course = detailSnapshot.data?[1];
-                final studentName =
-                    (student?['name'] ??
-                        enrollment['studentName'] ??
-                        studentId)
-                        .toString();
-                final studentEmail = (student?['email'] ?? '').toString();
-                final courseTitle =
-                    (course?['title'] ?? courseId).toString();
-                final enrolledAt = enrollment['enrolledAt'];
-
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 14),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const CircleAvatar(child: Icon(Icons.person)),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    studentName,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                  if (studentEmail.isNotEmpty)
-                                    Text(studentEmail),
-                                ],
-                              ),
-                            ),
-                            Chip(
-                              label: Text(
-                                status.toUpperCase(),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              backgroundColor: _statusColor(status),
-                            ),
-                          ],
-                        ),
-                        const Divider(height: 28),
-                        Text(
-                          courseTitle,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (enrolledAt != null)
-                          Text('Enrolled: $enrolledAt'),
-                        if (status == 'pending') ...[
-                          const SizedBox(height: 16),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: FilledButton.icon(
-                                  onPressed: () =>
-                                      _review(context, enrollment['id'] as String, 'approved'),
-                                  icon: const Icon(Icons.check),
-                                  label: const Text('Approve'),
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: Colors.green,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: () =>
-                                      _review(context, enrollment['id'] as String, 'rejected'),
-                                  icon: const Icon(Icons.close),
-                                  label: const Text('Reject'),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.red,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                );
-              },
-            );
-          },
+          ),
         );
       },
     );
@@ -970,19 +955,59 @@ class AdminEnrollmentsTab extends StatelessWidget {
 
 // COURSE REQUEST APPROVAL MANAGEMENT
 
-class AdminCourseRequestsTab extends StatelessWidget {
+class AdminCourseRequestsTab extends StatefulWidget {
   const AdminCourseRequestsTab({super.key});
 
-  Future<void> _review(
-    BuildContext context,
-    String id,
-    String status,
-  ) async {
+  @override
+  State<AdminCourseRequestsTab> createState() => _AdminCourseRequestsTabState();
+}
+
+class _AdminCourseRequestsTabState extends State<AdminCourseRequestsTab> {
+  List<Map<String, dynamic>> requests = [];
+  bool isLoading = true;
+  String? errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    loadRequests();
+  }
+
+  Future<void> loadRequests() async {
+    setState(() {
+      isLoading = true;
+      errorMessage = null;
+    });
+
     try {
-      await Backend.instance.courseRequests.review(id, status);
+      final all = await ApiCourseRequestService.instance.getAllRequests();
+
+      if (!mounted) return;
+
+      setState(() {
+        requests = all;
+        isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        errorMessage = e.toString();
+        isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _review(int id, String status) async {
+    try {
+      await ApiCourseRequestService.instance.updateStatus(
+        requestId: id,
+        status: status,
+      );
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('Course request $status.')));
+      await loadRequests();
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1004,132 +1029,126 @@ class AdminCourseRequestsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<Map<String, dynamic>>>(
-      stream: Backend.instance.courseRequests.watchAll(),
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.error_outline, size: 45, color: Colors.red),
-                  const SizedBox(height: 12),
-                  Text('Could not load course requests: ${snapshot.error}',
-                      textAlign: TextAlign.center),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: () {},
-                    child: const Text('Try Again'),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final requests = snapshot.data!;
-        if (requests.isEmpty) {
-          return const Center(child: Text('No course requests found.'));
-        }
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: requests.length,
-          itemBuilder: (context, index) {
-            final request = requests[index];
-            final id = request['id'] as String;
-            final title = (request['title'] ?? 'Untitled Course').toString();
-            final description =
-                (request['description'] ?? '').toString();
-            final level = (request['level'] ?? '').toString();
-            final teacher =
-                (request['teacherName'] ?? 'Unknown Teacher').toString();
-            final status = (request['status'] ?? 'pending').toString();
-            final isPending = status == 'pending';
+    if (isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
-            return Card(
-              margin: const EdgeInsets.only(bottom: 14),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    if (errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 45, color: Colors.red),
+              const SizedBox(height: 12),
+              Text('Could not load course requests: $errorMessage',
+                  textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: loadRequests,
+                child: const Text('Try Again'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (requests.isEmpty) {
+      return const Center(child: Text('No course requests found.'));
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: requests.length,
+      itemBuilder: (context, index) {
+        final request = requests[index];
+        final id = int.tryParse(request['id'].toString()) ?? 0;
+        final title = (request['title'] ?? 'Untitled Course').toString();
+        final description = (request['description'] ?? '').toString();
+        final level = (request['level'] ?? '').toString();
+        final teacher = (request['teacher_name'] ?? 'Unknown Teacher').toString();
+        final status = (request['status'] ?? 'pending').toString();
+        final isPending = status == 'pending';
+
+        return Card(
+          margin: const EdgeInsets.only(bottom: 14),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        const CircleAvatar(child: Icon(Icons.menu_book)),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                    const CircleAvatar(child: Icon(Icons.menu_book)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
                         ),
-                        Chip(
-                          label: Text(
-                            status.toUpperCase(),
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          backgroundColor: statusColor(status),
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 24),
-                    Text(
-                      'Teacher: $teacher',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    if (level.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text('Level: $level'),
-                    ],
-                    if (description.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(description),
-                    ],
-                    if (isPending) ...[
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: () =>
-                                  _review(context, id, 'approved'),
-                              icon: const Icon(Icons.check),
-                              label: const Text('Approve'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: Colors.green,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => _review(context, id, 'rejected'),
-                              icon: const Icon(Icons.close),
-                              label: const Text('Reject'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.red,
-                              ),
-                            ),
-                          ),
-                        ],
                       ),
-                    ],
+                    ),
+                    Chip(
+                      label: Text(
+                        status.toUpperCase(),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      backgroundColor: statusColor(status),
+                    ),
                   ],
                 ),
-              ),
-            );
-          },
+                const Divider(height: 24),
+                Text(
+                  'Teacher: $teacher',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                if (level.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text('Level: $level'),
+                ],
+                if (description.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(description),
+                ],
+                if (isPending) ...[
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () => _review(id, 'approved'),
+                          icon: const Icon(Icons.check),
+                          label: const Text('Approve'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.green,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _review(id, 'rejected'),
+                          icon: const Icon(Icons.close),
+                          label: const Text('Reject'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.red,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
         );
       },
     );

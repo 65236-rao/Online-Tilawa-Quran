@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 
 import '../../theme/app_brand.dart';
-
-import '../../services/backend/teacher_data.dart';
+import '../../services/api/api_teacher_course_service.dart';
+import '../../services/api/api_assignment_service.dart';
 import 'teacher_assignment_manager_screen.dart';
 
 const Color _green = Color(0xFF123D32);
@@ -37,14 +36,34 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
       _loadError = null;
     });
     try {
-      final rows = await TeacherData.assignments();
+      final courses = await ApiTeacherCourseService.instance.getMine();
+      final all = <Map<String, dynamic>>[];
+      for (final c in courses) {
+        final cid = c['id'];
+        if (cid == null) continue;
+        try {
+          final assignments =
+              await ApiAssignmentService.instance.getForCourse(cid);
+          for (final a in assignments) {
+            all.add({
+              'id': a['id'],
+              'title': (a['title'] ?? '').toString(),
+              'course': (c['title'] ?? '').toString(),
+              'dueDate': (a['due_date'] ?? '').toString(),
+              'students': 0,
+              'status': (a['status'] ?? 'Pending').toString(),
+              'icon': Icons.assignment_rounded,
+            });
+          }
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() {
-        _assignments = rows;
+        _assignments = all;
         _loading = false;
       });
     } catch (error, stackTrace) {
-      debugPrint('Teacher assignments Firestore load failed: $error');
+      debugPrint('Teacher assignments API load failed: $error');
       debugPrintStack(stackTrace: stackTrace);
       if (!mounted) return;
       setState(() {
@@ -652,7 +671,7 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
           SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Assignment information is loaded from Firestore. Use Assignments & Grading to manage student submissions and grades.',
+              'Assignment information is loaded from the API. Use Assignments & Grading to manage student submissions and grades.',
               style: TextStyle(color: _text, fontSize: 12, height: 1.5),
             ),
           ),

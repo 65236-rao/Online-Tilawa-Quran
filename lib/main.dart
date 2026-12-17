@@ -66,32 +66,51 @@ class _RootState extends State<_Root> {
   Future<void> _loadAuthState() async {
     final role = await ApiAuthService.instance.getCurrentRole();
 
+    debugPrint('🔐 [Main] _loadAuthState: loaded role=$role');
+
     if (!mounted) return;
 
+    final hasRole = role != null && role.isNotEmpty;
     setState(() {
-      _role = role;
-      _isGuest = role == null;
+      _role = hasRole ? role : null;
+      _isGuest = !hasRole;
       _stage = _isGuest ? _Stage.welcome : _Stage.app;
     });
   }
 
-  void _enterApp({int index = 0, bool guest = false}) {
+  Future<void> _enterApp({int index = 0, bool guest = false}) async {
     UserStateService.instance.setWelcomeSeen();
-    setState(() {
-      _appIndex = index;
-      _isGuest = guest;
-      _stage = _Stage.app;
-    });
+    if (guest) {
+      setState(() {
+        _appIndex = index;
+        _isGuest = true;
+        _role = null;
+        _stage = _Stage.app;
+      });
+    } else {
+      final role = await ApiAuthService.instance.getCurrentRole();
+      debugPrint('🔐 [Main] _enterApp: loaded role=$role');
+      if (!mounted) return;
+      // If no role found after login, treat as guest
+      final hasRole = role != null && role.isNotEmpty;
+      setState(() {
+        _appIndex = index;
+        _isGuest = !hasRole;
+        _role = hasRole ? role : null;
+        _stage = _Stage.app;
+      });
+    }
   }
 
   Future<void> _signOut() async {
     await ApiAuthService.instance.logout();
+    UserStateService.instance.setRememberedEmail('');
     if (!mounted) return;
     setState(() {
       _role = null;
       _isGuest = true;
       _appIndex = 0;
-      _stage = _Stage.app;
+      _stage = _Stage.welcome;
     });
   }
 
@@ -123,10 +142,12 @@ class _RootState extends State<_Root> {
     ).push<bool>(MaterialPageRoute<bool>(builder: (_) => const AuthScreen()));
     if (signedIn == true) {
       final role = await ApiAuthService.instance.getCurrentRole();
+      debugPrint('🔐 [Main] _openSignIn: got role=$role after login');
       if (!mounted) return;
+      final hasRole = role != null && role.isNotEmpty;
       setState(() {
-        _role = role;
-        _isGuest = role == null;
+        _role = hasRole ? role : null;
+        _isGuest = !hasRole;
       });
     }
   }
@@ -138,7 +159,7 @@ class MainShell extends StatefulWidget {
   final int initialIndex;
   final bool isGuest;
   final String role;
-  final VoidCallback onSignOut;
+  final Future<void> Function() onSignOut;
   final VoidCallback onOpenSignIn;
 
   const MainShell({
@@ -155,7 +176,6 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  late _UserRole _role;
   late bool _isGuest;
   late int _index;
 
@@ -181,7 +201,19 @@ class _MainShellState extends State<MainShell> {
     super.initState();
     _isGuest = widget.isGuest;
     _index = widget.initialIndex;
-    _role = _parseRole(widget.role);
+    debugPrint('🔐 [MainShell] initState: widget.role=${widget.role}, widget.isGuest=${widget.isGuest}');
+  }
+
+  @override
+  void didUpdateWidget(covariant MainShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isGuest != widget.isGuest || oldWidget.role != widget.role) {
+      setState(() {
+        _isGuest = widget.isGuest;
+        // _index might need reset if tabs change, but keep current for now
+      });
+      debugPrint('🔐 [MainShell] didUpdateWidget: widget.role=${widget.role}, widget.isGuest=${widget.isGuest}');
+    }
   }
 
   _UserRole _parseRole(String role) {
@@ -198,7 +230,8 @@ class _MainShellState extends State<MainShell> {
   List<Widget> get _pages {
     if (_isGuest) return [_quran, _publicLearning];
 
-    switch (_role) {
+    final role = _parseRole(widget.role);
+    switch (role) {
       case _UserRole.student:
         return [_home, _quran, _courses, _account];
 
@@ -206,6 +239,7 @@ class _MainShellState extends State<MainShell> {
         return [_teacher, _quran, _account];
 
       case _UserRole.admin:
+        debugPrint('🔐 [MainShell] _pages: returning admin pages (AdminEnrollmentsScreen)');
         return [_admin, _quran, _account];
     }
   }
@@ -226,7 +260,8 @@ class _MainShellState extends State<MainShell> {
       ];
     }
 
-    switch (_role) {
+    final role = _parseRole(widget.role);
+    switch (role) {
       case _UserRole.student:
         return const [
           NavigationDestination(

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../services/backend/backend.dart';
-import '../../services/backend/course_mapper.dart';
+import '../../services/api/api_teacher_course_service.dart';
+import '../../services/api/api_quiz_service.dart';
 
 /// Teacher: create, review and delete quizzes for my courses.
 class TeacherQuizScreen extends StatefulWidget {
@@ -17,6 +17,8 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
     for (final c in _courses) c['id'].toString(): (c['title'] ?? '').toString(),
   };
 
+  bool _loading = true;
+
   @override
   void initState() {
     super.initState();
@@ -24,11 +26,11 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
   }
 
   Future<void> _loadCourses() async {
-    if (!backendReady || Backend.instance.uid == null) return;
     try {
-      final rows = await Backend.instance.courses.watchMine().first;
+      final rows = await ApiTeacherCourseService.instance.getMine();
       if (mounted) setState(() => _courses = rows);
     } catch (_) {}
+    if (mounted) setState(() => _loading = false);
   }
 
   Future<void> _create() async {
@@ -43,47 +45,38 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
     await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => _NewQuizScreen(courses: _courses)),
     );
+    _loadCourses();
   }
 
-  Future<void> _delete(Map<String, dynamic> quiz) async {
-    final ok = await showDialog<bool>(
+  Future<void> _delete(int quizId) async {
+    await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete quiz?'),
-        content: Text('"${quiz['title']}" will be removed for all students.'),
+        content: const Text(
+          'Quiz deletion is not supported by the backend API.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
+            child: const Text('OK'),
           ),
         ],
       ),
     );
-    if (ok != true) return;
-    try {
-      await Backend.instance.quizzes.delete(quiz['id'] as String);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Could not delete.')));
-    }
   }
 
   Future<void> _results(Map<String, dynamic> quiz) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final rows = await Backend.instance.quizzes.attemptsFor(
-        quiz['id'] as String,
-      );
+      final quizId = quiz['id'];
+      if (quizId == null) return;
+      final rows = await ApiQuizService.instance.getAttempts(quizId);
       final lines = <String>[];
       for (final r in rows) {
         lines.add(
-          '${(r['studentName'] ?? 'Student').toString()}: '
-          '${r['score']}/${r['total']}  (${r['attempts'] ?? 1} tries)',
+          '${(r['student_name'] ?? 'Student').toString()}: '
+          '${r['score']}/${r['total_marks']}',
         );
       }
       if (!mounted) return;
@@ -113,7 +106,7 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final live = backendReady && Backend.instance.uid != null;
+    final live = _courses.isNotEmpty;
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -129,18 +122,20 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
             )
           : null,
       body: SafeArea(
-        child: !live
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : !live
             ? const Center(
                 child: Padding(
                   padding: EdgeInsets.all(32),
                   child: Text(
-                    'Please sign in with a teacher account.',
+                    'Please sign in with a teacher account and create a course.',
                     textAlign: TextAlign.center,
                   ),
                 ),
               )
-            : StreamBuilder<List<Map<String, dynamic>>>(
-                stream: Backend.instance.quizzes.watchMine(),
+            : FutureBuilder<List<Map<String, dynamic>>>(
+                future: _loadAllQuizzes(),
                 builder: (context, snap) {
                   if (snap.hasError) {
                     return const Center(child: Text('Could not load quizzes.'));
@@ -175,13 +170,13 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           subtitle: Text(
-                            '${_titles[q['courseId']] ?? 'Course'} • $n questions',
+                            '${_titles[q['course_id']?.toString()] ?? 'Course'} • $n questions',
                           ),
                           onTap: () => _results(q),
                           trailing: IconButton(
                             icon: const Icon(Icons.delete_outline),
                             tooltip: 'Delete',
-                            onPressed: () => _delete(q),
+                            onPressed: () => _delete(q['id'] as int? ?? 0),
                           ),
                         ),
                       );
@@ -191,6 +186,22 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
               ),
       ),
     );
+  }
+
+  Future<List<Map<String, dynamic>>> _loadAllQuizzes() async {
+    final all = <Map<String, dynamic>>[];
+    for (final c in _courses) {
+      final cid = c['id'];
+      if (cid == null) continue;
+      try {
+        final qs = await ApiQuizService.instance.getForCourse(cid);
+        for (final q in qs) {
+          q['course_id'] = cid;
+          all.add(q);
+        }
+      } catch (_) {}
+    }
+    return all;
   }
 }
 
@@ -221,7 +232,7 @@ class _NewQuizScreen extends StatefulWidget {
 class _NewQuizScreenState extends State<_NewQuizScreen> {
   final _title = TextEditingController();
   final List<_QuestionDraft> _drafts = [_QuestionDraft()];
-  late String _courseId = widget.courses.first['id'].toString();
+  late int _courseId = widget.courses.first['id'] as int;
   bool _saving = false;
 
   @override
@@ -249,7 +260,6 @@ class _NewQuizScreenState extends State<_NewQuizScreen> {
       } else if (opts[d.answer].isEmpty) {
         error = 'Question ${i + 1}: the correct option is empty.';
       } else {
-        // Drop empty options and re-map the correct answer's position.
         final kept = <String>[];
         var answerIndex = 0;
         for (var k = 0; k < opts.length; k++) {
@@ -270,11 +280,11 @@ class _NewQuizScreenState extends State<_NewQuizScreen> {
     }
     setState(() => _saving = true);
     try {
-      await Backend.instance.quizzes.create({
-        'title': _title.text.trim(),
-        'courseId': _courseId,
-        'questions': questions,
-      });
+      await ApiQuizService.instance.createQuiz(
+        courseId: _courseId,
+        title: _title.text.trim(),
+        questions: questions,
+      );
       messenger.showSnackBar(const SnackBar(content: Text('Quiz created.')));
       navigator.pop(true);
     } catch (_) {
@@ -304,7 +314,7 @@ class _NewQuizScreenState extends State<_NewQuizScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
+            DropdownButtonFormField<int>(
               initialValue: _courseId,
               decoration: const InputDecoration(
                 labelText: 'Course',
@@ -313,7 +323,7 @@ class _NewQuizScreenState extends State<_NewQuizScreen> {
               items: [
                 for (final c in widget.courses)
                   DropdownMenuItem(
-                    value: c['id'].toString(),
+                    value: c['id'] as int,
                     child: Text(
                       (c['title'] ?? '').toString(),
                       overflow: TextOverflow.ellipsis,

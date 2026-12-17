@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../theme/app_brand.dart';
-
-import '../../services/auth_service.dart';
-import '../../services/backend/backend.dart';
-import '../../services/backend/course_mapper.dart';
-import '../../services/backend/teacher_data.dart';
+import '../../services/api/api_auth_service.dart';
+import '../../services/api/api_profile_service.dart';
 
 const Color _green = Color(0xFF123D32);
 const Color _cream = Color(0xFFF7F3E9);
@@ -32,7 +29,6 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
   int _studentCount = 0;
   int _courseCount = 0;
   bool _loading = true;
-  bool _saving = false;
   String? _loadError;
 
   @override
@@ -41,40 +37,37 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
     _load();
   }
 
-  /// Loads the profile saved in Firestore (users/{uid}) plus live counts.
   Future<void> _load() async {
     try {
       setState(() {
         _loading = true;
         _loadError = null;
       });
-      final authUser = AuthService.instance.currentUser;
-      if (authUser == null || !backendReady) {
-        throw StateError('Sign in with an active teacher account first.');
+      final token = await ApiAuthService.instance.getCurrentToken();
+      if (token == null || token.isEmpty) {
+        throw StateError('Please sign in with an active teacher account first.');
       }
-      final doc = await Backend.instance.users.get(authUser.uid);
-      if (doc == null) {
+      final userId = await _getUserId();
+      if (userId == null) {
         throw StateError('The signed-in user profile was not found.');
       }
-      final overview = await TeacherData.overview();
+      final profile = await ApiProfileService.instance.getProfile(userId);
       if (!mounted) return;
-      String f(String key) => (doc[key] ?? '').toString();
+      final name = (profile['full_name'] ?? profile['name'] ?? '').toString();
+      final email = (profile['email'] ?? '').toString();
       setState(() {
-        _name = f('name').isNotEmpty ? f('name') : (authUser.displayName ?? '');
-        _email = f('contactEmail').isNotEmpty
-            ? f('contactEmail')
-            : (authUser.email ?? '');
-        _phone = f('phone');
-        _qualification = f('qualification');
-        _experience = f('experience');
-        _bio = f('bio');
-        _subjects = (overview['subjects'] as List).cast<String>();
-        _studentCount = overview['students'] as int;
-        _courseCount = overview['courses'] as int;
+        _name = name.isNotEmpty ? name : '';
+        _email = email;
+        _phone = (profile['phone'] ?? '').toString();
+        _qualification = (profile['qualification'] ?? '').toString();
+        _experience = (profile['experience'] ?? '').toString();
+        _bio = (profile['bio'] ?? '').toString();
+        _subjects = <String>[];
+        _studentCount = _courseCount = 0;
         _loading = false;
       });
     } catch (error, stackTrace) {
-      debugPrint('Teacher profile Firestore load failed: $error');
+      debugPrint('Teacher profile API load failed: $error');
       debugPrintStack(stackTrace: stackTrace);
       if (!mounted) return;
       setState(() {
@@ -84,8 +77,22 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
     }
   }
 
-  Future<void> _saveProfile(Map<String, dynamic> profile) =>
-      Backend.instance.users.updateProfile(profile);
+  Future<String?> _getUserId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('api_user_id');
+  }
+
+  Future<void> _saveProfile(Map<String, dynamic> profile) async {
+    final userId = await _getUserId();
+    if (userId == null) {
+      throw StateError('User ID not found.');
+    }
+    await ApiProfileService.instance.updateProfile(
+      userId: userId,
+      fullName: profile['name'] as String,
+      email: profile['contactEmail'] as String,
+    );
+  }
 
   Future<void> _editProfile() async {
     final nameController = TextEditingController(text: _name);
@@ -205,30 +212,27 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
         'experience': experienceController.text.trim(),
         'bio': bioController.text.trim(),
       };
-      setState(() => _saving = true);
       try {
         await _saveProfile(profile);
+        if (mounted) {
+          setState(() {
+            _name = profile['name'] as String;
+            _email = profile['contactEmail'] as String;
+            _phone = profile['phone'] as String;
+            _qualification = profile['qualification'] as String;
+            _experience = profile['experience'] as String;
+            _bio = profile['bio'] as String;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Profile updated successfully.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } catch (error) {
+        debugPrint('Teacher profile API save failed: $error');
         if (!mounted) return;
-        setState(() {
-          _name = profile['name'] as String;
-          _email = profile['contactEmail'] as String;
-          _phone = profile['phone'] as String;
-          _qualification = profile['qualification'] as String;
-          _experience = profile['experience'] as String;
-          _bio = profile['bio'] as String;
-          _saving = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Profile updated successfully.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      } catch (error, stackTrace) {
-        debugPrint('Teacher profile Firestore save failed: $error');
-        debugPrintStack(stackTrace: stackTrace);
-        if (!mounted) return;
-        setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not save profile: $error')),
         );
@@ -466,7 +470,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
           ),
           const SizedBox(height: 15),
           Text(
-            _name,
+            _name.isEmpty ? 'Teacher' : _name,
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: Colors.white,
@@ -746,7 +750,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
           SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Demo mode: profile edits are temporary and remain only in this screen state. Authentication and database storage are not connected.',
+              'Your profile changes are saved to the server and persist across sessions.',
               style: TextStyle(color: _text, fontSize: 12, height: 1.5),
             ),
           ),

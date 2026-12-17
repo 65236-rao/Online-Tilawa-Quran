@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 
 import '../../theme/app_brand.dart';
 import '../../theme/brand_mark.dart';
 
-import '../../services/backend/teacher_data.dart';
+import '../../services/api/api_auth_service.dart';
+import '../../services/api/api_teacher_course_service.dart';
+import '../../services/api/api_attendance_service.dart';
+import '../../services/api/api_assignment_service.dart';
+import '../../services/api/api_quiz_service.dart';
 import 'teacher_course_manager_screen.dart';
 
 const Color teacherGreen = Color(0xFF123D32);
@@ -21,7 +24,7 @@ class TeacherDashboardScreen extends StatefulWidget {
 }
 
 class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
-  String _name = '';
+  String _name = 'Teacher';
   int _students = 0;
   int _courses = 0;
   int _pending = 0;
@@ -44,28 +47,121 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       _loadError = null;
     });
     try {
-      final o = await TeacherData.overview();
-      final studentRows = await TeacherData.students();
+      final prefsToken = await ApiAuthService.instance.getCurrentToken();
+      if (prefsToken == null || prefsToken.isEmpty) {
+        throw StateError('Please sign in as a teacher first.');
+      }
+
+      final courses = await ApiTeacherCourseService.instance.getMine();
       if (!mounted) return;
+
+      var totalStudents = 0;
+      final classes = <Map<String, String>>[];
+      final recent = <Map<String, dynamic>>[];
+      final subjects = <String>{};
+      var totalPending = 0;
+      var totalQuizzes = 0;
+
+      for (final c in courses) {
+        final cid = c['id'];
+        if (cid == null) continue;
+        final title = (c['title'] ?? '').toString();
+        final level = (c['level'] ?? '').toString();
+        subjects.add(level.isEmpty ? 'Quran Reading' : level);
+
+        classes.add({
+          'title': title,
+          'time': level.isEmpty ? 'Self-paced' : level,
+          'students': '${c['student_count'] ?? 0} students',
+          'icon': 'book',
+        });
+
+        try {
+          final attendance =
+              await ApiAttendanceService.instance.getForCourse(cid);
+          final seen = <int>{};
+          for (final a in attendance) {
+            final sid = a['student_id'];
+            if (sid == null || seen.contains(sid)) continue;
+            seen.add(sid);
+            totalStudents++;
+            recent.add({
+              'studentName': (a['student_name'] ?? 'A student').toString(),
+              'courseTitle': title,
+              'enrolledAt': a['attendance_date'] ?? '',
+            });
+          }
+        } catch (_) {}
+
+        try {
+          final assignments =
+              await ApiAssignmentService.instance.getForCourse(cid);
+          totalPending += assignments
+              .where((a) => (a['status'] ?? '').toString() == 'Pending')
+              .length;
+        } catch (_) {}
+
+        try {
+          final quizzes =
+              await ApiQuizService.instance.getForCourse(cid);
+          totalQuizzes += quizzes.length;
+        } catch (_) {}
+      }
+
+      recent.sort((a, b) {
+        final x = a['enrolledAt'], y = b['enrolledAt'];
+        return y.toString().compareTo(x.toString());
+      });
+
+      final activities = <Map<String, String>>[];
+      for (final e in recent.take(5)) {
+        final name = (e['studentName'] ?? 'A student').toString();
+        activities.add({
+          'title': 'New enrollment',
+          'subtitle': '$name joined ${e['courseTitle']}',
+          'time': _timeAgoStr(e['enrolledAt'].toString()),
+          'icon': 'event',
+        });
+      }
+
       setState(() {
-        _name = o['name'] as String;
-        _students = o['students'] as int;
-        _courses = o['courses'] as int;
-        _pending = o['pending'] as int;
-        _quizzes = o['quizzes'] as int;
-        _classes = o['classes'] as List<Map<String, String>>;
-        _activities = o['activities'] as List<Map<String, String>>;
-        _studentRows = studentRows;
+        _courses = courses.length;
+        _students = totalStudents;
+        _pending = totalPending;
+        _quizzes = totalQuizzes;
+        _classes = classes;
+        _activities = activities;
+        _studentRows = _studentRows;
         _loading = false;
       });
     } catch (error, stackTrace) {
-      debugPrint('Teacher dashboard Firestore load failed: $error');
+      debugPrint('Teacher dashboard API load failed: $error');
       debugPrintStack(stackTrace: stackTrace);
       if (!mounted) return;
       setState(() {
         _loading = false;
         _loadError = error.toString();
       });
+    }
+  }
+
+  static String _timeAgoStr(String dateStr) {
+    if (dateStr.isEmpty) return '';
+    try {
+      final d = DateTime.tryParse(dateStr);
+      if (d == null) return '';
+      final diff = DateTime.now().difference(d);
+      if (diff.inMinutes < 1) return 'Just now';
+      if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
+      if (diff.inHours < 24) return '${diff.inHours} h ago';
+      if (diff.inDays < 7) return '${diff.inDays} d ago';
+      const months = [
+        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      ];
+      return '${d.day} ${months[d.month - 1]} ${d.year}';
+    } catch (_) {
+      return '';
     }
   }
 

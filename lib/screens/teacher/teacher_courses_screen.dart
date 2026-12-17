@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'package:flutter/foundation.dart';
-
 import '../../theme/app_brand.dart';
-
-import '../../services/backend/teacher_data.dart';
+import '../../services/api/api_teacher_course_service.dart';
 
 const Color _green = Color(0xFF123D32);
 const Color _cream = Color(0xFFF7F3E9);
@@ -22,6 +19,7 @@ class TeacherCoursesScreen extends StatefulWidget {
 class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
   bool _loading = true;
   String? _loadError;
+  List<Map<String, dynamic>> _courses = [];
 
   @override
   void initState() {
@@ -35,14 +33,14 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
       _loadError = null;
     });
     try {
-      final rows = await TeacherData.courses();
+      final rows = await ApiTeacherCourseService.instance.getMine();
       if (!mounted) return;
       setState(() {
         _courses = rows;
         _loading = false;
       });
     } catch (error, stackTrace) {
-      debugPrint('Teacher courses Firestore load failed: $error');
+      debugPrint('Teacher courses API load failed: $error');
       debugPrintStack(stackTrace: stackTrace);
       if (!mounted) return;
       setState(() {
@@ -52,13 +50,11 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
     }
   }
 
-  List<Map<String, dynamic>> _courses = [];
-
   @override
   Widget build(BuildContext context) {
     final totalStudents = _courses.fold<int>(
       0,
-      (total, course) => total + (course['students'] as int),
+      (total, course) => total + (course['student_count'] as int? ?? 0),
     );
 
     return Scaffold(
@@ -200,7 +196,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
     final averageProgress =
         _courses.fold<double>(
           0,
-          (sum, course) => sum + (course['progress'] as double),
+          (sum, course) => sum + (course['progress'] as double? ?? 0.0),
         ) /
         (_courses.isEmpty ? 1 : _courses.length);
 
@@ -316,7 +312,10 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
   }
 
   Widget _buildCourseCard(BuildContext context, Map<String, dynamic> course) {
-    final progress = course['progress'] as double;
+    final progress = (course['progress'] as double? ?? 0.0).clamp(0.0, 1.0);
+    final studentCount = course['student_count'] as int? ?? 0;
+    final lessonCount = course['lesson_count'] as int? ?? 0;
+    final completedLessons = course['completed_lessons'] as int? ?? 0;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -335,11 +334,11 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: course['color'] as Color,
+                  color: const Color(0xFFF0F3EB),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(
-                  course['icon'] as IconData,
+                child: const Icon(
+                  Icons.menu_book_rounded,
                   color: _green,
                   size: 25,
                 ),
@@ -350,7 +349,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      course['category'] as String,
+                      (course['level'] ?? 'Quran Reading').toString(),
                       style: const TextStyle(
                         color: _gold,
                         fontSize: 11,
@@ -359,7 +358,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      course['title'] as String,
+                      (course['title'] ?? 'Course').toString(),
                       style: const TextStyle(
                         color: _text,
                         fontSize: 15,
@@ -377,7 +376,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
               const Icon(Icons.groups_outlined, color: _muted, size: 18),
               const SizedBox(width: 7),
               Text(
-                '${course['students']} enrolled students',
+                '$studentCount enrolled students',
                 style: const TextStyle(color: _muted, fontSize: 12),
               ),
               const Spacer(),
@@ -405,7 +404,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            course['lessons'] as String,
+            '$completedLessons of $lessonCount lessons',
             style: const TextStyle(color: _muted, fontSize: 11),
           ),
           const SizedBox(height: 14),
@@ -475,7 +474,10 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
   );
 
   void _showCourseDetails(BuildContext context, Map<String, dynamic> course) {
-    final progress = course['progress'] as double;
+    final progress = (course['progress'] as double? ?? 0.0);
+    final studentCount = course['student_count'] as int? ?? 0;
+    final lessonCount = course['lesson_count'] as int? ?? 0;
+    final completedLessons = course['completed_lessons'] as int? ?? 0;
 
     showDialog<void>(
       context: context,
@@ -483,7 +485,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
         backgroundColor: _cream,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(
-          course['title'] as String,
+          (course['title'] ?? 'Course').toString(),
           style: const TextStyle(color: _green, fontWeight: FontWeight.bold),
         ),
         content: SingleChildScrollView(
@@ -492,12 +494,12 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                course['description'] as String,
+                (course['description'] ?? '').toString(),
                 style: const TextStyle(color: _text, height: 1.5),
               ),
               const SizedBox(height: 16),
               Text(
-                'Enrolled students: ${course['students']}',
+                'Enrolled students: $studentCount',
                 style: const TextStyle(
                   color: _green,
                   fontWeight: FontWeight.w600,
@@ -505,7 +507,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Lessons: ${course['lessons']}',
+                'Lessons: $completedLessons of $lessonCount',
                 style: const TextStyle(color: _muted, fontSize: 12),
               ),
               const SizedBox(height: 12),

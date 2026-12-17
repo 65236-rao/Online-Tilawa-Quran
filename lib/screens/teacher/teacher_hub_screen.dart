@@ -10,6 +10,7 @@ import 'teacher_courses_screen.dart';
 import 'teacher_dashboard_screen.dart';
 import 'teacher_lesson_manager_screen.dart';
 import 'teacher_profile_screen.dart';
+import 'teacher_progress_screen.dart';
 import 'teacher_quiz_screen.dart';
 import 'teacher_students_screen.dart';
 
@@ -36,6 +37,7 @@ class TeacherHubScreen extends StatelessWidget {
         const TeacherLessonManagerScreen(),
       ),
       _HubItem('Students', Icons.groups, const TeacherStudentsScreen()),
+      _HubItem('Student Progress', Icons.analytics_outlined, const TeacherProgressScreen()),
       _HubItem('Attendance', Icons.fact_check, const TeacherAttendanceScreen()),
       _HubItem(
         'Assignments',

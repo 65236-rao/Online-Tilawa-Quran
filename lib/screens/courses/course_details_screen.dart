@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../services/backend/backend.dart';
+import '../../services/api/api_enrollment_service.dart';
+import '../../services/api/api_lesson_service.dart';
 import '../../widgets/course_card.dart';
 import '../../widgets/section_title.dart';
 
@@ -29,6 +30,11 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
   int get _lessonCount =>
       _serverLessons.isNotEmpty ? _serverLessons.length : course.lessonCount;
 
+  int? get _courseId {
+    if (course.id == null) return null;
+    return int.tryParse(course.id!);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -52,15 +58,27 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
     });
 
     try {
-      String? status;
-      final enrollment = await Backend.instance.enrollments.getForCourse(
-        course.id!,
+      final courseId = _courseId;
+      if (courseId == null) {
+        if (!mounted) return;
+        setState(() {
+          _enrollmentStatus = null;
+          _checkingEnrollment = false;
+        });
+        return;
+      }
+
+      final enrollments = await ApiEnrollmentService.instance.getMyEnrollments();
+      final enrollment = enrollments.firstWhere(
+        (e) => (e['course_id'] as num).toInt() == courseId,
+        orElse: () => <String, dynamic>{},
       );
-      status = enrollment == null
-          ? null
-          : (enrollment['status'] ?? 'approved').toString().toLowerCase();
 
       if (!mounted) return;
+
+      final status = enrollment.isNotEmpty
+          ? (enrollment['status'] ?? 'approved').toString().toLowerCase()
+          : null;
 
       setState(() {
         _enrollmentStatus = status;
@@ -86,7 +104,8 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
   }
 
   Future<void> _loadLessons() async {
-    if (course.id == null) return;
+    final courseId = _courseId;
+    if (courseId == null) return;
 
     setState(() {
       _lessonsLoading = true;
@@ -94,9 +113,7 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
     });
 
     try {
-      final lessons = await Backend.instance.courses.publishedLessons(
-        course.id!,
-      );
+      final lessons = await ApiLessonService.instance.getLessons(courseId);
 
       if (!mounted) return;
 
@@ -117,7 +134,8 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
   Future<void> _enroll(BuildContext context) async {
     if (_isEnrolling) return;
 
-    if (course.id == null) {
+    final courseId = _courseId;
+    if (courseId == null) {
       _showMessage(context, 'Course ID is missing.');
       return;
     }
@@ -127,14 +145,12 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
     });
 
     try {
-      final message = await _enrollInFirestore();
+      await ApiEnrollmentService.instance.enroll(courseId);
 
       if (!mounted) return;
-
-      if (!context.mounted) return;
       _showMessage(
         context,
-        message,
+        'Enrollment request submitted. Lessons unlock after admin approval.',
       );
 
       await _loadEnrollmentStatus();
@@ -149,11 +165,6 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
         });
       }
     }
-  }
-
-  Future<String> _enrollInFirestore() async {
-    await Backend.instance.enrollments.enroll(course.id!);
-    return 'Enrollment request submitted. Lessons unlock after admin approval.';
   }
 
   Widget _buildEnrollmentAction(BuildContext context) {
@@ -630,26 +641,10 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
           final title = lesson['title']?.toString() ?? 'Lesson';
           final description = lesson['description']?.toString() ?? '';
           final content = lesson['content']?.toString() ?? '';
-          final objectives = lesson['learningObjectives']?.toString() ?? '';
-          final arabicText = lesson['arabicText']?.toString() ?? '';
-          final translation = lesson['translation']?.toString() ?? '';
-          final examples = lesson['examples']?.toString() ?? '';
-          final exercises = lesson['exercises']?.toString() ?? '';
-          final materials = (lesson['materials'] as List? ?? const [])
-              .map((item) => item.toString())
-              .join('\n');
-          final videoUrl = lesson['videoUrl']?.toString() ?? '';
 
           final lessonText = [
             if (description.isNotEmpty) description,
             if (content.isNotEmpty) content,
-            if (objectives.isNotEmpty) 'Learning objectives:\n$objectives',
-            if (arabicText.isNotEmpty) 'Arabic text:\n$arabicText',
-            if (translation.isNotEmpty) 'Translation or gloss:\n$translation',
-            if (examples.isNotEmpty) 'Examples:\n$examples',
-            if (exercises.isNotEmpty) 'Practice:\n$exercises',
-            if (materials.isNotEmpty) 'Materials:\n$materials',
-            if (videoUrl.isNotEmpty) 'Video: $videoUrl',
           ].join('\n\n');
 
           return Column(

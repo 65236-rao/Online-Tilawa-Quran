@@ -75,6 +75,8 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _login() async {
     if (!_loginKey.currentState!.validate()) return;
 
+    debugPrint('🔐 [AuthScreen] _login called with _loginRole=$_loginRole, _email=${_email.text.trim()}');
+
     setState(() {
       _busy = true;
       _error = null;
@@ -89,11 +91,13 @@ class _AuthScreenState extends State<AuthScreen> {
     if (!mounted) return;
 
     if (r.ok) {
+      debugPrint('🔐 [AuthScreen] Login successful, popping with true');
       UserStateService.instance.setRememberedEmail(
         _remember ? _email.text.trim() : '',
       );
       Navigator.of(context).pop(true);
     } else {
+      debugPrint('🔐 [AuthScreen] Login failed: ${r.message}');
       setState(() {
         _busy = false;
         _error = r.message;

@@ -169,4 +169,23 @@ class ApiQuizService {
     }
     return result;
   }
+
+  Future<void> deleteQuiz(int quizId) async {
+    final token = await _getToken();
+    final response = await http
+        .delete(
+          Uri.parse('${ApiConfig.baseUrl}/api/quizzes/$quizId'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+        )
+        .timeout(const Duration(seconds: 15));
+
+    final data = jsonDecode(response.body);
+    if (response.statusCode == 200 && data['success'] == true) {
+      return;
+    }
+    throw Exception(data['message'] ?? 'Failed to delete quiz.');
+  }
 }

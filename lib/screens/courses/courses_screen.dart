@@ -1,8 +1,6 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
-import '../../services/backend/backend.dart';
+import '../../services/api/api_courses_service.dart';
 import '../../services/backend/course_mapper.dart';
 import '../../widgets/course_card.dart';
 import '../../widgets/section_title.dart';
@@ -24,7 +22,6 @@ class _CoursesScreenState extends State<CoursesScreen> {
   List<Course> _remote = [];
   bool _loading = true;
   String? _loadError;
-  StreamSubscription<List<Map<String, dynamic>>>? _coursesSubscription;
 
   @override
   void initState() {
@@ -33,37 +30,28 @@ class _CoursesScreenState extends State<CoursesScreen> {
   }
 
   Future<void> _loadCourses() async {
-    await _coursesSubscription?.cancel();
     setState(() {
       _loading = true;
       _loadError = null;
     });
 
     try {
-      _coursesSubscription = Backend.instance.courses.watchPublished().listen(
-        (rows) {
-          if (!mounted) return;
-          final courses = rows.map(courseFromMap).toList();
-          setState(() {
-            _remote = courses;
-            if (_selectedCategory != 'All' &&
-                !courses.any(
-                  (course) => course.category == _selectedCategory,
-                )) {
-              _selectedCategory = 'All';
-            }
-            _loading = false;
-            _loadError = null;
-          });
-        },
-        onError: (Object error) {
-          if (!mounted) return;
-          setState(() {
-            _loading = false;
-            _loadError = 'Unable to load courses. Please check your connection and try again.';
-          });
-        },
-      );
+      final maps = await ApiCoursesService.instance.getPublishedCourses();
+      final courses = maps.map(courseFromMap).toList();
+
+      if (!mounted) return;
+
+      setState(() {
+        _remote = courses;
+        if (_selectedCategory != 'All' &&
+            !courses.any(
+              (course) => course.category == _selectedCategory,
+            )) {
+          _selectedCategory = 'All';
+        }
+        _loading = false;
+        _loadError = null;
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -99,7 +87,6 @@ class _CoursesScreenState extends State<CoursesScreen> {
 
   @override
   void dispose() {
-    _coursesSubscription?.cancel();
     _searchController.dispose();
     super.dispose();
   }

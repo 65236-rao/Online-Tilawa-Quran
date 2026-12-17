@@ -69,6 +69,8 @@ class ApiAuthService {
 
       final data = jsonDecode(response.body);
 
+      print('🔐 [ApiAuthService] Login response: success=${data['success']}, user=${data['user']}');
+
       if (response.statusCode == 200 && data['success'] == true) {
         final prefs = await SharedPreferences.getInstance();
 
@@ -80,9 +82,13 @@ class ApiAuthService {
             .toString()
             .toLowerCase();
 
+        print('🔐 [ApiAuthService] API returned role: $role, expectedRole: $expectedRole');
+
         if (role != expectedRole) {
           await prefs.remove('api_token');
           await prefs.remove('api_role');
+          await prefs.remove('api_user_id');
+          print('🔐 [ApiAuthService] Role mismatch! Rejecting login.');
           return ApiAuthResult(
             ok: false,
             message:
@@ -93,6 +99,8 @@ class ApiAuthService {
         await prefs.setString('api_token', data['token']);
         await prefs.setString('api_role', role);
         await prefs.setString('api_user_id', user['id']?.toString() ?? '');
+
+        print('🔐 [ApiAuthService] Saved to SharedPreferences: api_role=$role, api_user_id=${user['id']}');
 
         return ApiAuthResult(
           ok: true,
@@ -114,6 +122,7 @@ class ApiAuthService {
 
   Future<String?> getCurrentRole() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
     return prefs.getString('api_role');
   }
 
@@ -126,5 +135,6 @@ class ApiAuthService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('api_token');
     await prefs.remove('api_role');
+    await prefs.remove('api_user_id');
   }
 }

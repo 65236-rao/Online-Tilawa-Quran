@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../services/backend/backend.dart';
-import '../../services/backend/course_mapper.dart';
+import '../../services/api/api_enrollment_service.dart';
+import '../../services/api/api_quiz_service.dart';
 import '../../widgets/progress_card.dart';
 import '../../widgets/section_title.dart';
 
@@ -34,16 +34,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _load();
   }
 
-  /// Real numbers from the student's enrollments and quiz results.
   Future<void> _load() async {
-    if (!backendReady || Backend.instance.uid == null) return;
     try {
-      final enr = await Backend.instance.enrollments.watchMine().first;
-      final attempts = await Backend.instance.quizzes.myAttempts();
+      final enr = await ApiEnrollmentService.instance.getMyEnrollments();
+      final attempts = await ApiQuizService.instance.myAttemptsMap();
       var done = 0;
       var sum = 0.0;
       for (final e in enr) {
-        done += (e['lessonsCompleted'] as num?)?.toInt() ?? 0;
+        done += (e['lessons_completed'] as num?)?.toInt() ?? 0;
         sum += (e['progress'] as num?)?.toDouble() ?? 0.0;
       }
       if (!mounted) return;

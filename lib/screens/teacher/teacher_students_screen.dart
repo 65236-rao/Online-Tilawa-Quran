@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 
 import '../../theme/app_brand.dart';
-
-import '../../services/backend/teacher_data.dart';
+import '../../services/api/api_teacher_course_service.dart';
+import '../../services/api/api_attendance_service.dart';
 
 const Color _green = Color(0xFF123D32);
 const Color _cream = Color(0xFFF7F3E9);
@@ -36,14 +35,39 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
       _loadError = null;
     });
     try {
-      final rows = await TeacherData.students();
+      final courses = await ApiTeacherCourseService.instance.getMine();
+      final List<Map<String, dynamic>> allStudents = [];
+      final seenIds = <int>{};
+
+      for (final course in courses) {
+        final cid = course['id'];
+        if (cid == null) continue;
+        try {
+          final records = await ApiAttendanceService.instance.getForCourse(cid);
+          for (final r in records) {
+            final sid = r['student_id'];
+            if (sid == null || seenIds.contains(sid)) continue;
+            seenIds.add(sid);
+            allStudents.add({
+              'id': sid.toString(),
+              'name': (r['student_name'] ?? 'Student').toString(),
+              'course': (course['title'] ?? 'Course').toString(),
+              'courseId': cid.toString(),
+              'progress': 0.0,
+              'lessons': 'No lessons yet',
+              'color': _tint(allStudents.length),
+            });
+          }
+        } catch (_) {}
+      }
+
       if (!mounted) return;
       setState(() {
-        _students = rows;
+        _students = allStudents;
         _loading = false;
       });
     } catch (error, stackTrace) {
-      debugPrint('Teacher students Firestore load failed: $error');
+      debugPrint('Teacher students API load failed: $error');
       debugPrintStack(stackTrace: stackTrace);
       if (!mounted) return;
       setState(() {
@@ -51,6 +75,17 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
         _loadError = error.toString();
       });
     }
+  }
+
+  static Color _tint(int i) {
+    const tints = [
+      Color(0xFFE5EEDF),
+      Color(0xFFF3E7C9),
+      Color(0xFFE8DDEC),
+      Color(0xFFDCE7F0),
+      Color(0xFFE8D9C6),
+    ];
+    return tints[i % tints.length];
   }
 
   List<Map<String, dynamic>> _students = [];
@@ -435,20 +470,20 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: const Color(0xFFEAE6DA)),
       ),
-      child:       Column(
+      child: Column(
         children: [
-        Icon(
-          _searchQuery.isEmpty
-              ? Icons.groups_2_outlined
-              : Icons.search_off_rounded,
-          color: _muted,
-          size: 45,
-        ),
+          Icon(
+            _searchQuery.isEmpty
+                ? Icons.groups_2_outlined
+                : Icons.search_off_rounded,
+            color: _muted,
+            size: 45,
+          ),
           SizedBox(height: 12),
           Text(
-          _searchQuery.isEmpty
-              ? 'No students are enrolled in your assigned courses yet.'
-              : 'No students found',
+            _searchQuery.isEmpty
+                ? 'No students are enrolled in your assigned courses yet.'
+                : 'No students found',
             style: TextStyle(
               color: _green,
               fontSize: 16,
@@ -458,7 +493,7 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
           SizedBox(height: 6),
           Text(
             _searchQuery.isEmpty
-                ? 'Approved course enrollments will appear here.'
+                ? 'Mark attendance for your courses to see student records here.'
                 : 'Try a different name or course.',
             textAlign: TextAlign.center,
             style: TextStyle(color: _muted, fontSize: 12),

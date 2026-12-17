@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../services/api/api_auth_service.dart';
-import '../../services/auth_service.dart';
 import '../../theme/app_theme.dart';
 import 'login_screen.dart';
 import 'pending_approval_screen.dart';
@@ -223,7 +222,16 @@ class _SignupScreenState extends State<SignupScreen> {
                       keyboardType: TextInputType.emailAddress,
                       autofillHints: const [AutofillHints.email],
                       decoration: const InputDecoration(labelText: 'Email'),
-                      validator: validateEmail,
+                      validator: (v) {
+                        final value = (v ?? '').trim();
+                        if (value.isEmpty) return 'Please enter your email';
+                        if (!RegExp(
+                          r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                        ).hasMatch(value)) {
+                          return 'Please enter a valid email';
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 14),
 
@@ -252,7 +260,14 @@ class _SignupScreenState extends State<SignupScreen> {
                           },
                         ),
                       ),
-                      validator: validatePassword,
+                      validator: (v) {
+                        final value = v ?? '';
+                        if (value.isEmpty) return 'Please enter a password';
+                        if (value.length < 8) {
+                          return 'Use at least 8 characters';
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 14),
 

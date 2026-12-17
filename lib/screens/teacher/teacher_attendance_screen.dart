@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_brand.dart';
-
-import '../../services/backend/backend.dart';
-import '../../services/backend/course_mapper.dart';
+import '../../services/api/api_teacher_course_service.dart';
+import '../../services/api/api_attendance_service.dart';
 
 const Color _green = Color(0xFF123D32);
 const Color _cream = Color(0xFFF7F3E9);
@@ -22,9 +21,19 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
   String _selectedCourse = '';
   DateTime _selectedDate = DateTime.now();
 
-  // Live data from Firestore (your courses and their enrolled students).
-  Map<String, String> _courseIds = {}; // course title -> Firestore id
-  bool _live = false;
+  Map<String, dynamic>? _selectedCourseData;
+  List<Map<String, dynamic>> _courses = [];
+
+  final List<Map<String, String>> _students = [];
+  final Map<String, String> _attendance = {};
+
+  int get _presentCount =>
+      _attendance.values.where((status) => status == 'Present').length;
+
+  int get _absentCount =>
+      _attendance.values.where((status) => status == 'Absent').length;
+
+  int get _unmarkedCount => _students.length - _attendance.length;
 
   @override
   void initState() {
@@ -33,39 +42,47 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
   }
 
   Future<void> _loadLive() async {
-    if (!backendReady) return;
     try {
-      final rows = await Backend.instance.courses.watchMine().first;
-      if (rows.isEmpty || !mounted) return;
-      _courseIds = {
-        for (final r in rows) (r['title'] ?? '').toString(): r['id'] as String,
-      };
+      final rows = await ApiTeacherCourseService.instance.getMine();
+      if (!mounted) return;
       setState(() {
-        _courses
-          ..clear()
-          ..addAll(_courseIds.keys);
-        _selectedCourse = _courses.first;
-        _live = true;
+        _courses = rows;
+        if (rows.isNotEmpty) {
+          _selectedCourseData = rows.first;
+          _selectedCourse = (rows.first['title'] ?? '').toString();
+        }
       });
-      await _loadRoster();
+      if (_selectedCourseData != null) {
+        await _loadRoster();
+      }
     } catch (_) {}
   }
 
-  /// Enrolled students + any attendance already saved for the chosen day.
   Future<void> _loadRoster() async {
-    final id = _courseIds[_selectedCourse];
-    if (!_live || id == null) return;
+    final cid = _selectedCourseData?['id'];
+    if (cid == null) return;
     try {
-      final enrolled = await Backend.instance.enrollments.forCourse(id);
+      final records =
+          await ApiAttendanceService.instance.getForCourse(cid);
       final roster = <Map<String, String>>[];
-      for (final e in enrolled) {
-        final sid = e['studentId'] as String;
+      final seen = <int>{};
+      for (final r in records) {
+        final sid = r['student_id'];
+        if (sid == null || seen.contains(sid)) continue;
+        seen.add(sid);
         roster.add({
-          'name': (e['studentName'] ?? 'Student').toString(),
-          'id': sid,
+          'name': (r['student_name'] ?? 'Student').toString(),
+          'id': sid.toString(),
         });
       }
-      final saved = await Backend.instance.attendance.load(id, _selectedDate);
+      final saved = <String, String>{};
+      for (final r in records) {
+        final status = (r['status'] ?? '').toString();
+        final sid = r['student_id']?.toString() ?? '';
+        if (sid.isNotEmpty && status.isNotEmpty) {
+          saved[sid] = _mapStatus(status);
+        }
+      }
       if (!mounted) return;
       setState(() {
         _students
@@ -78,22 +95,49 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
     } catch (_) {}
   }
 
+  String _mapStatus(String dbStatus) {
+    switch (dbStatus.toLowerCase()) {
+      case 'present':
+        return 'Present';
+      case 'absent':
+        return 'Absent';
+      case 'late':
+        return 'Present';
+      case 'excused':
+        return 'Present';
+      default:
+        return 'Present';
+    }
+  }
+
   Future<void> _saveAttendance() async {
-    final id = _courseIds[_selectedCourse];
+    final cid = _selectedCourseData?['id'];
+    if (cid == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Select a course to save attendance.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     String msg;
-    if (!_live || id == null) {
-      msg = 'Sign in as a teacher with at least one course to save attendance.';
-    } else {
-      try {
-        await Backend.instance.attendance.save(
-          id,
-          _selectedDate,
-          Map<String, String>.of(_attendance),
+    try {
+      for (final s in _students) {
+        final sid = int.tryParse(s['id'] ?? '');
+        if (sid == null) continue;
+        final status = _attendance[s['id']!] ?? 'Absent';
+        await ApiAttendanceService.instance.markAttendance(
+          courseId: cid,
+          studentId: sid,
+          attendanceDate: _formatDateForApi(_selectedDate),
+          status: _mapToDbStatus(status),
+          remarks: '',
         );
-        msg = 'Attendance saved.';
-      } catch (_) {
-        msg = 'Could not save attendance. Please try again.';
       }
+      msg = 'Attendance saved.';
+    } catch (_) {
+      msg = 'Could not save attendance. Please try again.';
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -101,36 +145,26 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
     );
   }
 
-  final List<String> _courses = [];
+  String _mapToDbStatus(String status) {
+    switch (status) {
+      case 'Present':
+        return 'present';
+      case 'Absent':
+        return 'absent';
+      default:
+        return 'present';
+    }
+  }
 
-  final List<Map<String, String>> _students = [];
-
-  final Map<String, String> _attendance = {};
-
-  int get _presentCount =>
-      _attendance.values.where((status) => status == 'Present').length;
-
-  int get _absentCount =>
-      _attendance.values.where((status) => status == 'Absent').length;
-
-  int get _unmarkedCount => _students.length - _attendance.length;
+  String _formatDateForApi(DateTime date) {
+    return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+  }
 
   String _formatDate(DateTime date) {
     const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
     ];
-
     return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
 
@@ -158,6 +192,7 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
     if (pickedDate != null && mounted) {
       setState(() {
         _selectedDate = pickedDate;
+        _attendance.clear();
       });
       _loadRoster();
     }
@@ -251,7 +286,9 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton.icon(
-                            onPressed: _saveAttendance,
+                            onPressed: _courses.isEmpty || _students.isEmpty
+                                ? null
+                                : _saveAttendance,
                             icon: const Icon(Icons.save_rounded),
                             label: const Text('Save Attendance'),
                             style: FilledButton.styleFrom(
@@ -395,8 +432,11 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
                 style: const TextStyle(color: _text, fontSize: 13),
                 items: _courses.map((course) {
                   return DropdownMenuItem<String>(
-                    value: course,
-                    child: Text(course, overflow: TextOverflow.ellipsis),
+                    value: (course['title'] ?? '').toString(),
+                    child: Text(
+                      (course['title'] ?? '').toString(),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   );
                 }).toList(),
                 onChanged: (value) {
@@ -405,6 +445,10 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
                       _selectedCourse = value;
                       _attendance.clear();
                     });
+                    final selected = _courses.firstWhere(
+                      (c) => (c['title'] ?? '').toString() == value,
+                    );
+                    _selectedCourseData = selected;
                     _loadRoster();
                   }
                 },

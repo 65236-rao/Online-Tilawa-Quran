@@ -45,11 +45,26 @@ class ApiProfileService {
     required String userId,
     required String fullName,
     String? email,
-    String? phone,
   }) async {
-    // Profile update via user status endpoint doesn't support name/email updates
-    // This is a placeholder - the PHP API would need a PATCH /api/users/:id endpoint
-    // for full profile updates. For now, we save locally via UserStateService.
-    throw UnsupportedError('Profile updates via API not yet implemented.');
+    final token = await _getToken();
+    final response = await http
+        .patch(
+          Uri.parse('${ApiConfig.baseUrl}/api/users/$userId'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'full_name': fullName,
+            if (email != null) 'email': email,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+
+    final data = jsonDecode(response.body);
+    if (response.statusCode == 200 && data['success'] == true) {
+      return;
+    }
+    throw Exception(data['message'] ?? 'Unable to update profile.');
   }
 }

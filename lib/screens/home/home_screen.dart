@@ -10,6 +10,7 @@ import '../about/quran_sources_screen.dart';
 import '../quran/bookmarks_screen.dart';
 import '../quran/surah_reader_screen.dart';
 import '../student/student_assignments_screen.dart';
+import '../student/student_enrollments_screen.dart';
 import '../student/student_my_courses_screen.dart';
 import '../student/student_quizzes_screen.dart';
 
@@ -158,6 +159,13 @@ class HomeScreen extends StatelessWidget {
                       subtitle: 'See homework, submit work and view grades',
                       onTap: () =>
                           _push(context, const StudentAssignmentsScreen()),
+                    ),
+                    _HomeTile(
+                      icon: Icons.assignment_turned_in_outlined,
+                      title: 'My Enrollments',
+                      subtitle: 'View enrollment requests and status',
+                      onTap: () =>
+                          _push(context, const StudentEnrollmentsScreen()),
                     ),
                     _HomeTile(
                       icon: Icons.quiz_outlined,

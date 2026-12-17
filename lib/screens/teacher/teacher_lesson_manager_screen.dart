@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../services/backend/backend.dart';
+import '../../services/api/api_teacher_course_service.dart';
+import '../../services/api/api_lesson_service.dart';
 import '../lessons/lesson_editor_dialog.dart';
 
 class TeacherLessonManagerScreen extends StatelessWidget {
@@ -10,15 +11,15 @@ class TeacherLessonManagerScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Assigned Courses')),
-      body: StreamBuilder<List<Map<String, dynamic>>>(
-        stream: Backend.instance.courses.watchMine(),
+      body: FutureBuilder<List<Map<String, dynamic>>>(
+        future: ApiTeacherCourseService.instance.getMine(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return Center(
               child: Text('Could not load assigned courses: ${snapshot.error}'),
             );
           }
-          if (!snapshot.hasData) {
+          if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
           }
           final courses = snapshot.data!;
@@ -47,7 +48,7 @@ class TeacherLessonManagerScreen extends StatelessWidget {
                     context,
                     MaterialPageRoute(
                       builder: (_) => TeacherCourseLessonsScreen(
-                        courseId: course['id'] as String,
+                        courseId: (course['id'] as int),
                         courseTitle: (course['title'] ?? '').toString(),
                       ),
                     ),
@@ -62,34 +63,78 @@ class TeacherLessonManagerScreen extends StatelessWidget {
   }
 }
 
-class TeacherCourseLessonsScreen extends StatelessWidget {
+class TeacherCourseLessonsScreen extends StatefulWidget {
   const TeacherCourseLessonsScreen({
     super.key,
     required this.courseId,
     required this.courseTitle,
   });
 
-  final String courseId;
+  final int courseId;
   final String courseTitle;
 
+  @override
+  State<TeacherCourseLessonsScreen> createState() =>
+      _TeacherCourseLessonsScreenState();
+}
+
+class _TeacherCourseLessonsScreenState
+    extends State<TeacherCourseLessonsScreen> {
+  List<Map<String, dynamic>> _lessons = [];
+  bool _loading = true;
+  String? _loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLessons();
+  }
+
+  Future<void> _loadLessons() async {
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final lessons = await ApiLessonService.instance.getLessons(widget.courseId);
+      if (!mounted) return;
+      setState(() {
+        _lessons = lessons;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = error.toString();
+      });
+    }
+  }
+
   Future<void> _addLesson(BuildContext context) async {
-    final lessons = await Backend.instance.courses.lessons(courseId);
-    if (!context.mounted) return;
     final data = await showLessonEditorDialog(
       context,
-      nextOrder: lessons.length + 1,
+      nextOrder: _lessons.length + 1,
     );
     if (data == null) return;
     try {
-      await Backend.instance.courses.addLesson(courseId, {
-        ...data,
-        'teacherId': Backend.instance.uid,
-        'published': false,
-        'reviewStatus': 'draft',
-      });
+      await ApiLessonService.instance.addLesson(
+        courseId: widget.courseId,
+        title: data['title'] as String,
+        description: data['description'] as String?,
+        content: data['content'] as String?,
+        lessonOrder: (data['order'] as int? ?? _lessons.length + 1),
+      );
+      await _loadLessons();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Lesson added successfully.')),
+        );
+      }
     } catch (error) {
       if (context.mounted) {
-        _showMessage(context, 'Could not save draft: $error');
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not save lesson: $error')));
       }
     }
   }
@@ -98,106 +143,30 @@ class TeacherCourseLessonsScreen extends StatelessWidget {
     BuildContext context,
     Map<String, dynamic> lesson,
   ) async {
-    final lessons = await Backend.instance.courses.lessons(courseId);
-    if (!context.mounted) return;
     final data = await showLessonEditorDialog(
       context,
       lesson: lesson,
-      nextOrder: lessons.length + 1,
+      nextOrder: _lessons.length + 1,
     );
     if (data == null) return;
     try {
-      await Backend.instance.courses.updateLesson(
-        courseId,
-        lesson['id'] as String,
-        {...data, 'reviewStatus': 'draft'},
+      await ApiLessonService.instance.updateLesson(
+        lessonId: (lesson['id'] as int),
+        title: data['title'] as String,
+        description: data['description'] as String?,
+        content: data['content'] as String?,
+        lessonOrder: (data['order'] as int? ?? lesson['lesson_order'] as int? ?? 1),
       );
-    } catch (error) {
+      await _loadLessons();
       if (context.mounted) {
-        _showMessage(context, 'Could not save draft: $error');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Lesson updated successfully.')),
+        );
       }
-    }
-  }
-
-  Future<void> _submitLesson(
-    BuildContext context,
-    Map<String, dynamic> lesson,
-  ) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Submit lesson for review?'),
-        content: const Text(
-          'You will not be able to edit it until an admin reviews it.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Keep draft'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Submit'),
-          ),
-        ],
-      ),
-    );
-    if (confirm != true) return;
-    try {
-      await Backend.instance.courses.submitLesson(
-        courseId,
-        lesson['id'] as String,
-      );
     } catch (error) {
       if (context.mounted) {
-        _showMessage(context, 'Could not submit lesson: $error');
-      }
-    }
-  }
-
-  Future<void> _moveLesson(
-    BuildContext context,
-    List<Map<String, dynamic>> lessons,
-    int index,
-    int direction,
-  ) async {
-    final editable = lessons
-        .where(
-          (item) =>
-              item['teacherId'] == Backend.instance.uid &&
-              item['published'] != true &&
-              ['draft', 'rejected'].contains(item['reviewStatus']),
-        )
-        .toList();
-    final current = lessons[index];
-    final editableIndex = editable.indexWhere(
-      (item) => item['id'] == current['id'],
-    );
-    final targetIndex = editableIndex + direction;
-    if (editableIndex < 0 ||
-        targetIndex < 0 ||
-        targetIndex >= editable.length) {
-      return;
-    }
-
-    final first = editable[editableIndex];
-    final second = editable[targetIndex];
-    final firstOrder = (first['order'] as num?)?.toInt() ?? editableIndex + 1;
-    final secondOrder = (second['order'] as num?)?.toInt() ?? targetIndex + 1;
-    try {
-      await Future.wait([
-        Backend.instance.courses.updateLesson(courseId, first['id'] as String, {
-          'order': secondOrder,
-        }),
-        Backend.instance.courses.updateLesson(
-          courseId,
-          second['id'] as String,
-          {'order': firstOrder},
-        ),
-      ]);
-    } catch (error) {
-      if (context.mounted) {
-        _showMessage(context, 'Could not reorder drafts: $error');
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not update lesson: $error')));
       }
     }
   }
@@ -206,152 +175,210 @@ class TeacherCourseLessonsScreen extends StatelessWidget {
     BuildContext context,
     Map<String, dynamic> lesson,
   ) async {
-    final confirm = await showDialog<bool>(
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete draft?'),
-        content: const Text('Only your unpublished draft can be deleted.'),
+        title: const Text('Delete lesson?'),
+        content: Text(
+          'Are you sure you want to delete "${lesson['title']}"? '
+          'This action cannot be undone.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Delete'),
           ),
         ],
       ),
     );
-    if (confirm != true) return;
+    if (confirmed != true) return;
     try {
-      await Backend.instance.courses.deleteLesson(
-        courseId,
-        lesson['id'] as String,
-      );
+      await ApiLessonService.instance.deleteLesson(lesson['id'] as int);
+      await _loadLessons();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Lesson deleted successfully.')),
+        );
+      }
     } catch (error) {
       if (context.mounted) {
-        _showMessage(context, 'Could not delete lesson: $error');
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not delete lesson: $error')));
       }
     }
   }
 
-  static void _showMessage(BuildContext context, String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+  void _showLessonDetails(Map<String, dynamic> lesson) {
+    final materials = (lesson['materials'] as List?) ?? [];
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text((lesson['title'] ?? '').toString()),
+        content: SizedBox(
+          width: 560,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if ((lesson['description'] ?? '').toString().isNotEmpty) ...[
+                  Text((lesson['description'] ?? '').toString()),
+                  const SizedBox(height: 12),
+                ],
+                if ((lesson['content'] ?? '').toString().isNotEmpty) ...[
+                  Text((lesson['content'] ?? '').toString()),
+                  const SizedBox(height: 12),
+                ],
+                if (materials.isNotEmpty) ...[
+                  const Divider(),
+                  const Text(
+                    'Materials:',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  ...materials.map((material) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(_materialIcon(material['type']?.toString() ?? '')),
+                        title: Text((material['title'] ?? '').toString()),
+                        subtitle: Text(
+                          (material['type'] ?? '').toString().toUpperCase(),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        trailing: (material['url'] ?? '').toString().isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.open_in_new, size: 18),
+                                onPressed: () {
+                                  // TODO: Open URL
+                                },
+                              )
+                            : null,
+                      )),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  IconData _materialIcon(String type) {
+    switch (type) {
+      case 'pdf':
+        return Icons.picture_as_pdf;
+      case 'note':
+        return Icons.note;
+      case 'image':
+        return Icons.image;
+      case 'audio':
+        return Icons.audiotrack;
+      case 'video':
+        return Icons.videocam;
+      case 'link':
+        return Icons.link;
+      default:
+        return Icons.insert_drive_file;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final uid = Backend.instance.uid;
     return Scaffold(
-      appBar: AppBar(title: Text('Lessons · $courseTitle')),
+      appBar: AppBar(title: Text('Lessons · ${widget.courseTitle}')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _addLesson(context),
         icon: const Icon(Icons.add),
-        label: const Text('New draft'),
+        label: const Text('New lesson'),
       ),
-      body: StreamBuilder<List<Map<String, dynamic>>>(
-        stream: Backend.instance.courses.watchLessons(courseId),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(
-              child: Text('Could not load lessons: ${snapshot.error}'),
-            );
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final lessons = snapshot.data!;
-          if (lessons.isEmpty) {
-            return const Center(
-              child: Text('No lessons yet. Add a lesson draft to begin.'),
-            );
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
-            itemCount: lessons.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final lesson = lessons[index];
-              final status = (lesson['reviewStatus'] ?? 'draft').toString();
-              final isOwner = lesson['teacherId'] == uid;
-              final canEdit =
-                  isOwner &&
-                  lesson['published'] != true &&
-                  (status == 'draft' || status == 'rejected');
-              return Card(
-                child: ListTile(
-                  leading: CircleAvatar(child: Text('${index + 1}')),
-                  title: Text((lesson['title'] ?? '').toString()),
-                  subtitle: Text(
-                    'Status: ${status.toUpperCase()}'
-                    '${status == 'rejected' ? ' — ${lesson['reviewFeedback'] ?? 'revise and resubmit'}' : ''}',
-                    maxLines: 2,
-                  ),
-                  trailing: canEdit
-                      ? PopupMenuButton<String>(
-                          onSelected: (action) {
-                            if (action == 'edit') {
-                              _editLesson(context, lesson);
-                            } else if (action == 'submit') {
-                              _submitLesson(context, lesson);
-                            } else if (action == 'delete') {
-                              _deleteLesson(context, lesson);
-                            } else if (action == 'moveUp') {
-                              _moveLesson(context, lessons, index, -1);
-                            } else if (action == 'moveDown') {
-                              _moveLesson(context, lessons, index, 1);
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            const PopupMenuItem(
-                              value: 'edit',
-                              child: Text('Edit draft'),
-                            ),
-                            const PopupMenuItem(
-                              value: 'submit',
-                              child: Text('Submit for review'),
-                            ),
-                            const PopupMenuItem(
-                              value: 'delete',
-                              child: Text('Delete draft'),
-                            ),
-                            if (index > 0)
-                              const PopupMenuItem(
-                                value: 'moveUp',
-                                child: Text('Move earlier'),
-                              ),
-                            if (index < lessons.length - 1)
-                              const PopupMenuItem(
-                                value: 'moveDown',
-                                child: Text('Move later'),
-                              ),
-                          ],
-                        )
-                      : const Icon(Icons.lock_outline),
-                  onTap: () => showDialog<void>(
-                    context: context,
-                    builder: (dialogContext) => AlertDialog(
-                      title: Text((lesson['title'] ?? '').toString()),
-                      content: SingleChildScrollView(
-                        child: Text((lesson['content'] ?? '').toString()),
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(dialogContext),
-                          child: const Text('Close'),
-                        ),
-                      ],
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _loadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.cloud_off_outlined,
+                      size: 48,
+                      color: Colors.red,
                     ),
-                  ),
+                    const SizedBox(height: 12),
+                    Text(_loadError!, textAlign: TextAlign.center),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: _loadLessons,
+                      child: const Text('Try Again'),
+                    ),
+                  ],
                 ),
-              );
-            },
-          );
-        },
-      ),
+              ),
+            )
+          : _lessons.isEmpty
+          ? const Center(
+              child: Text('No lessons yet. Add a lesson to begin.'),
+            )
+          : RefreshIndicator(
+              onRefresh: _loadLessons,
+              child: ListView.separated(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+                itemCount: _lessons.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final lesson = _lessons[index];
+                  return Card(
+                    child: ListTile(
+                      leading: CircleAvatar(child: Text('${index + 1}')),
+                      title: Text((lesson['title'] ?? '').toString()),
+                      subtitle: Text(
+                        (lesson['description'] ?? '').toString(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (value) {
+                          if (value == 'edit') {
+                            _editLesson(context, lesson);
+                          } else if (value == 'delete') {
+                            _deleteLesson(context, lesson);
+                          } else if (value == 'view') {
+                            _showLessonDetails(lesson);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'view',
+                            child: Text('View details'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'edit',
+                            child: Text('Edit'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Delete', style: TextStyle(color: Colors.red)),
+                          ),
+                        ],
+                      ),
+                      onTap: () => _showLessonDetails(lesson),
+                    ),
+                  );
+                },
+              ),
+            ),
     );
   }
 }
