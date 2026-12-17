@@ -247,10 +247,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                   child: Text(
                     surah.transliteration,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 19,
-                    ),
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 19),
                   ),
                 ),
                 const Icon(Icons.keyboard_arrow_down),
@@ -321,14 +318,19 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
             itemPositionsListener: _positionsListener,
             initialScrollIndex: startIndex,
             itemCount: surah.verses.length + 1,
-            itemBuilder: (context, index) {
-              if (index == 0) return _SurahHeader(surah: surah);
-              return _VerseTile(
-                surah: surah,
-                verse: surah.verses[index - 1],
-                state: _state,
-              );
-            },
+            itemBuilder: (context, index) => Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 880),
+                child: index == 0
+                    ? _SurahHeader(surah: surah)
+                    : _VerseTile(
+                        surah: surah,
+                        verse: surah.verses[index - 1],
+                        state: _state,
+                      ),
+              ),
+            ),
           );
         },
       ),
@@ -364,7 +366,7 @@ class _PlayerBar extends StatelessWidget {
             r.toggleVerse(surah.number, v.clamp(1, total).toInt(), total);
 
         return Material(
-          color: AppColors.ivoryLight,
+          color: Theme.of(context).colorScheme.surface,
           elevation: 8,
           child: SafeArea(
             top: false,
@@ -377,10 +379,7 @@ class _PlayerBar extends StatelessWidget {
                     children: [
                       Text(
                         'Ayah $verse',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.muted,
-                        ),
+                        style: TextStyle(fontSize: 12, color: AppColors.muted),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -530,31 +529,32 @@ class _VerseTile extends StatelessWidget {
     required this.state,
   });
 
-  Widget _translationBox(String label, Widget text) => Container(
-    width: double.infinity,
-    margin: const EdgeInsets.only(top: 10, right: 6),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: AppColors.ivory,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: AppColors.border),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: AppColors.muted,
-          ),
+  Widget _translationBox(BuildContext context, String label, Widget text) =>
+      Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 10, right: 6),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
         ),
-        const SizedBox(height: 6),
-        text,
-      ],
-    ),
-  );
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.muted,
+              ),
+            ),
+            const SizedBox(height: 6),
+            text,
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -565,7 +565,7 @@ class _VerseTile extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 12),
       decoration: BoxDecoration(
-        color: AppColors.ivoryLight,
+        color: scheme.surface,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.border),
       ),
@@ -660,34 +660,36 @@ class _VerseTile extends StatelessWidget {
                 fontFamily: 'AmiriQuran',
                 fontSize: state.arabicFontSize,
                 height: 2.0,
-                color: AppColors.ink,
+                color: scheme.onSurface,
               ),
             ),
           ),
           if (state.showEnglish)
             _translationBox(
+              context,
               'Translation (English)',
               Text(
                 verse.english,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 15.5,
                   height: 1.5,
-                  color: AppColors.ink,
+                  color: scheme.onSurface,
                 ),
               ),
             ),
           if (state.showUrdu)
             _translationBox(
+              context,
               'Translation (Urdu)',
               Text(
                 verse.urdu,
                 textAlign: TextAlign.right,
                 textDirection: TextDirection.rtl,
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'NotoNastaliqUrdu',
                   fontSize: 17,
                   height: 2.2,
-                  color: AppColors.ink,
+                  color: scheme.onSurface,
                 ),
               ),
             ),

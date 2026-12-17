@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 
+import 'package:flutter/foundation.dart';
+
 import '../../theme/app_brand.dart';
 
 import '../../services/backend/teacher_data.dart';
 
-const Color _green = Color(0xFF174D3A);
-const Color _cream = Color(0xFFFAF7EF);
-const Color _gold = Color(0xFFC99A35);
-const Color _text = Color(0xFF26352D);
-const Color _muted = Color(0xFF78847B);
+const Color _green = Color(0xFF123D32);
+const Color _cream = Color(0xFFF7F3E9);
+const Color _gold = Color(0xFFC5A66B);
+const Color _text = Color(0xFF24342E);
+const Color _muted = Color(0xFF78857E);
 
 class TeacherCoursesScreen extends StatefulWidget {
   const TeacherCoursesScreen({super.key});
@@ -18,17 +20,36 @@ class TeacherCoursesScreen extends StatefulWidget {
 }
 
 class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
+  bool _loading = true;
+  String? _loadError;
+
   @override
   void initState() {
     super.initState();
     _loadLive();
   }
 
-  /// Replaces the sample courses with the teacher's real ones (if any).
   Future<void> _loadLive() async {
-    final rows = await TeacherData.courses();
-    if (!mounted) return;
-    setState(() => _courses = rows);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final rows = await TeacherData.courses();
+      if (!mounted) return;
+      setState(() {
+        _courses = rows;
+        _loading = false;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Teacher courses Firestore load failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = error.toString();
+      });
+    }
   }
 
   List<Map<String, dynamic>> _courses = [];
@@ -50,7 +71,11 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
               children: [
                 _buildHeader(),
                 Expanded(
-                  child: SingleChildScrollView(
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _loadError != null
+                      ? _buildLoadError()
+                      : SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -92,10 +117,12 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        ..._courses.map(
-                          (course) => _buildCourseCard(context, course),
-                        ),
-                        _buildInfoNote(),
+                        if (_courses.isEmpty)
+                          _buildEmptyState()
+                        else
+                          ..._courses.map(
+                            (course) => _buildCourseCard(context, course),
+                          ),
                       ],
                     ),
                   ),
@@ -403,30 +430,49 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
     );
   }
 
-  Widget _buildInfoNote() {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE8EDE5),
-        borderRadius: BorderRadius.circular(15),
-      ),
-      child: const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildEmptyState() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 36),
+    child: Column(
+      children: [
+        const Icon(Icons.menu_book_outlined, color: _muted, size: 42),
+        const SizedBox(height: 12),
+        const Text(
+          'No courses are assigned to your account.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: _green, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _loadLive,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Refresh'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildLoadError() => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.info_outline_rounded, color: _green, size: 21),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Course details use sample data for this UI preview. '
-              'No database is connected.',
-              style: TextStyle(color: _green, fontSize: 12, height: 1.5),
-            ),
+          const Icon(Icons.cloud_off_outlined, color: _muted, size: 42),
+          const SizedBox(height: 12),
+          Text(
+            'Could not load assigned courses.\n$_loadError',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _loadLive,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Try again'),
           ),
         ],
       ),
-    );
-  }
+    ),
+  );
 
   void _showCourseDetails(BuildContext context, Map<String, dynamic> course) {
     final progress = course['progress'] as double;

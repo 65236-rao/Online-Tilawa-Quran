@@ -4,10 +4,7 @@ import 'package:flutter/material.dart';
 import 'backend.dart';
 import 'course_mapper.dart';
 
-/// Loads the signed-in teacher's live data from Firestore and returns it in
-/// the same map shape the teacher screens already use for their sample data.
-/// Every method returns an empty list when offline / signed out / on error,
-/// so the screens can fall back to their sample data.
+/// Loads the signed-in teacher's assigned data from Firestore.
 class TeacherData {
   TeacherData._();
 
@@ -21,6 +18,12 @@ class TeacherData {
   static Color tint(int i) => _tints[i % _tints.length];
 
   static bool get live => backendReady && Backend.instance.uid != null;
+
+  static void _requireLive() {
+    if (!live) {
+      throw StateError('Sign in with an active teacher account to load this data.');
+    }
+  }
 
   static String _date(dynamic v) {
     if (v is! Timestamp) return '';
@@ -43,28 +46,16 @@ class TeacherData {
   }
 
   static Future<List<Map<String, dynamic>>> _myCourseRows() async {
-    if (!live) return [];
-    try {
-      return await Backend.instance.courses.watchMine().first;
-    } catch (_) {
-      return [];
-    }
+    _requireLive();
+    return Backend.instance.courses.watchMine().first;
   }
 
   static Future<List<Map<String, dynamic>>> _enrollments(String id) async {
-    try {
-      return await Backend.instance.enrollments.forCourse(id);
-    } catch (_) {
-      return [];
-    }
+    return Backend.instance.enrollments.forCourse(id);
   }
 
   static Future<int> _lessonCount(String id) async {
-    try {
-      return (await Backend.instance.courses.lessons(id)).length;
-    } catch (_) {
-      return 0;
-    }
+    return (await Backend.instance.courses.lessons(id)).length;
   }
 
   /// Teacher > My Courses
@@ -111,17 +102,7 @@ class TeacherData {
       for (final e in await _enrollments(id)) {
         final sid = (e['studentId'] ?? '').toString();
         if (sid.isEmpty) continue;
-        if (!names.containsKey(sid)) {
-          try {
-            final u = await Backend.instance.users.get(sid);
-            final n = (u?['name'] ?? '').toString().trim();
-            names[sid] = n.isNotEmpty
-                ? n
-                : (u?['email'] ?? 'Student').toString();
-          } catch (_) {
-            names[sid] = 'Student';
-          }
-        }
+        names[sid] = (e['studentName'] ?? 'Student').toString();
         final done = (e['lessonsCompleted'] as num?)?.toInt() ?? 0;
         out.add({
           'id': sid,
@@ -144,31 +125,27 @@ class TeacherData {
 
   /// Teacher > Assignments
   static Future<List<Map<String, dynamic>>> assignments() async {
-    if (!live) return [];
-    try {
-      final rows = await Backend.instance.assignments.watchMine().first;
-      final courseRows = await _myCourseRows();
-      final titles = {
-        for (final c in courseRows)
-          c['id'] as String: (c['title'] ?? '').toString(),
-      };
-      final out = <Map<String, dynamic>>[];
-      for (final a in rows) {
-        final cid = (a['courseId'] ?? '').toString();
-        out.add({
-          'id': a['id'],
-          'title': (a['title'] ?? '').toString(),
-          'course': titles[cid] ?? '',
-          'dueDate': _date(a['dueDate']),
-          'students': cid.isEmpty ? 0 : (await _enrollments(cid)).length,
-          'status': (a['status'] ?? 'Pending').toString(),
-          'icon': Icons.assignment_rounded,
-        });
-      }
-      return out;
-    } catch (_) {
-      return [];
+    _requireLive();
+    final rows = await Backend.instance.assignments.watchMine().first;
+    final courseRows = await _myCourseRows();
+    final titles = {
+      for (final c in courseRows)
+        c['id'] as String: (c['title'] ?? '').toString(),
+    };
+    final out = <Map<String, dynamic>>[];
+    for (final a in rows) {
+      final cid = (a['courseId'] ?? '').toString();
+      out.add({
+        'id': a['id'],
+        'title': (a['title'] ?? '').toString(),
+        'course': titles[cid] ?? '',
+        'dueDate': _date(a['dueDate']),
+        'students': cid.isEmpty ? 0 : (await _enrollments(cid)).length,
+        'status': a['status']?.toString(),
+        'icon': Icons.assignment_rounded,
+      });
     }
+    return out;
   }
 
   static String timeAgo(DateTime d) {
@@ -192,9 +169,8 @@ class TeacherData {
       'activities': <Map<String, String>>[],
       'subjects': <String>[],
     };
-    if (!live) return out;
-    try {
-      final me = await Backend.instance.users.get(Backend.instance.uid!);
+    _requireLive();
+    final me = await Backend.instance.users.get(Backend.instance.uid!);
       out['name'] = (me?['name'] ?? '').toString();
       final rows = await _myCourseRows();
       var students = 0;
@@ -226,12 +202,7 @@ class TeacherData {
       });
       final activities = <Map<String, String>>[];
       for (final e in recent.take(5)) {
-        var name = 'A student';
-        try {
-          final u = await Backend.instance.users.get(e['studentId'].toString());
-          final n = (u?['name'] ?? '').toString().trim();
-          if (n.isNotEmpty) name = n;
-        } catch (_) {}
+        final name = (e['studentName'] ?? 'A student').toString();
         final t = e['enrolledAt'];
         activities.add({
           'title': 'New enrollment',
@@ -249,7 +220,6 @@ class TeacherData {
       out['classes'] = classes;
       out['activities'] = activities;
       out['subjects'] = subjects.toList();
-    } catch (_) {}
     return out;
   }
 }

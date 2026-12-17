@@ -1,10 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
-import 'api/api_auth_service.dart';
 import 'backend/backend.dart';
 
-/// Result of an authentication action.
 class AuthResult {
   final bool ok;
   final String? message;
@@ -29,7 +28,6 @@ String? validatePassword(String? value) {
   return null;
 }
 
-/// Authentication wrapper for Firebase and MySQL.
 class AuthService {
   AuthService._();
   static final AuthService instance = AuthService._();
@@ -46,6 +44,7 @@ class AuthService {
   }
 
   FirebaseAuth get _auth => FirebaseAuth.instance;
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
 
   User? get currentUser => isAvailable ? _auth.currentUser : null;
 
@@ -56,37 +55,55 @@ class AuthService {
     required String name,
     required String email,
     required String password,
+    required String phone,
+    required String role,
   }) async {
     if (!isAvailable) return const AuthResult.failure(_unavailable);
 
+    if (!['student', 'teacher'].contains(role)) {
+      return const AuthResult.failure('Invalid registration role.');
+    }
+
+    User? user;
+
     try {
-      final cred = await _auth.createUserWithEmailAndPassword(
+      final credential = await _auth.createUserWithEmailAndPassword(
         email: email.trim(),
         password: password,
       );
 
-      final user = cred.user;
-
-      if (user != null) {
-        await user.updateDisplayName(name.trim());
-
-        try {
-          await user.sendEmailVerification();
-        } catch (_) {}
-
-        await user.reload();
-
-        try {
-          await Backend.instance.users.ensureProfile(user, name: name.trim());
-        } catch (_) {}
+      user = credential.user;
+      if (user == null) {
+        return const AuthResult.failure('Could not create your account.');
       }
+
+      await user.updateDisplayName(name.trim());
+
+      await _db.collection('users').doc(user.uid).set({
+        'name': name.trim(),
+        'email': email.trim(),
+        'phone': phone.trim(),
+        'role': role,
+        'status': 'pending',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      await _auth.signOut();
 
       return const AuthResult.success();
     } on FirebaseAuthException catch (e) {
       return AuthResult.failure(_message(e));
-    } catch (_) {
+    } catch (e) {
+      try {
+        if (user != null) {
+          await user.delete();
+        }
+      } catch (_) {}
+
+      await _auth.signOut();
+
       return const AuthResult.failure(
-        'Something went wrong. Please try again.',
+        'Registration could not be completed. Please try again.',
       );
     }
   }
@@ -94,37 +111,80 @@ class AuthService {
   Future<AuthResult> signIn({
     required String email,
     required String password,
+    String? expectedRole,
   }) async {
     if (!isAvailable) return const AuthResult.failure(_unavailable);
 
     try {
-      await _auth.signInWithEmailAndPassword(
+      final credential = await _auth.signInWithEmailAndPassword(
         email: email.trim(),
         password: password,
       );
 
-      final u = _auth.currentUser;
+      final user = credential.user;
+      if (user == null) {
+        return const AuthResult.failure('Account not found.');
+      }
 
-      if (u != null) {
-        try {
-          await Backend.instance.users.ensureProfile(u);
-        } catch (_) {}
+      final doc = await _db.collection('users').doc(user.uid).get();
+
+      if (!doc.exists) {
+        await _auth.signOut();
+        return const AuthResult.failure(
+          'Your account profile is missing. Contact the administrator.',
+        );
+      }
+
+      final data = doc.data()!;
+      final role = data['role'] as String?;
+      final status = data['status'] as String?;
+
+      if (status != 'active') {
+        await _auth.signOut();
+
+        if (status == 'pending') {
+          return const AuthResult.failure(
+            'Your account is waiting for admin approval.',
+          );
+        }
+
+        if (status == 'rejected') {
+          return const AuthResult.failure(
+            'Your registration was not approved. Contact the administrator.',
+          );
+        }
+
+        return const AuthResult.failure(
+          'Your account is inactive. Contact the administrator.',
+        );
+      }
+
+      if (!['student', 'teacher', 'admin'].contains(role)) {
+        await _auth.signOut();
+        return const AuthResult.failure(
+          'Your account role is invalid. Contact the administrator.',
+        );
+      }
+
+      if (expectedRole != null && role != expectedRole) {
+        await _auth.signOut();
+        return const AuthResult.failure(
+          'The selected account type does not match your registered role.',
+        );
       }
 
       return const AuthResult.success();
     } on FirebaseAuthException catch (e) {
       return AuthResult.failure(_message(e));
     } catch (_) {
+      await _auth.signOut();
       return const AuthResult.failure(
         'Something went wrong. Please try again.',
       );
     }
   }
 
-  /// Signs out from both MySQL and Firebase.
   Future<void> signOut() async {
-    await ApiAuthService.instance.logout();
-
     if (isAvailable) {
       await _auth.signOut();
     }
@@ -161,7 +221,6 @@ class AuthService {
     }
   }
 
-  /// Permanently deletes the signed-in account.
   Future<AuthResult> deleteAccount(String password) async {
     final user = currentUser;
     final email = user?.email;
@@ -178,11 +237,9 @@ class AuthService {
 
       await user.reauthenticateWithCredential(credential);
 
-      try {
-        await Backend.instance.users.deleteMyData();
-      } catch (_) {}
-
+      await Backend.instance.users.deleteMyData();
       await user.delete();
+
       return const AuthResult.success();
     } on FirebaseAuthException catch (e) {
       return AuthResult.failure(_message(e));

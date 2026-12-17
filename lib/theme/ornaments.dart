@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'app_brand.dart';
 import 'app_theme.dart';
+import 'brand_mark.dart';
 
 /// Mosque skyline (dome, side domes, two minarets) filling its box.
 class MosquePainter extends CustomPainter {
@@ -234,85 +234,12 @@ class ArchLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: width,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: width * 0.62,
-            height: width * 0.78,
-            child: CustomPaint(
-              painter: _ArchPainter(),
-              child: Padding(
-                padding: EdgeInsets.only(top: width * 0.16),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: SizedBox(
-                    width: width * 0.12,
-                    height: width * 0.12,
-                    child: const CustomPaint(
-                      painter: CrescentPainter(color: AppColors.gold),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Transform.translate(
-            offset: Offset(0, -width * 0.30),
-            child: Column(
-              children: [
-                Text(
-                  AppBrand.name.toUpperCase(),
-                  style: TextStyle(
-                    fontFamily: 'serif',
-                    color: AppColors.goldSoft,
-                    fontSize: width * 0.20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 2,
-                  ),
-                ),
-                if (showTagline) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    AppBrand.tagline,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.85),
-                      fontSize: width * 0.065,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
+    return TilawaLogo(
+      markSize: width * 0.56,
+      onDark: true,
+      showTagline: showTagline,
     );
   }
-}
-
-class _ArchPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    Path arch(double inset) => Path()
-      ..moveTo(inset, h)
-      ..lineTo(inset, h * 0.42)
-      ..cubicTo(inset, h * 0.20, w * 0.40, h * 0.12, w / 2, inset)
-      ..cubicTo(w * 0.60, h * 0.12, w - inset, h * 0.20, w - inset, h * 0.42)
-      ..lineTo(w - inset, h);
-    final line = Paint()
-      ..color = AppColors.gold
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2;
-    canvas.drawPath(arch(2), line);
-    canvas.drawPath(arch(w * 0.07), line..strokeWidth = 1.2);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter old) => false;
 }
 
 /// Illuminated open Quran on a stand (Welcome screen).

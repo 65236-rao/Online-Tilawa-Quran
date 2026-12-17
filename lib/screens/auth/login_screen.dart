@@ -19,6 +19,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _busy = false;
   bool _hide = true;
   String? _error;
+  String _selectedRole = 'student';
 
   @override
   void dispose() {
@@ -39,6 +40,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final result = await ApiAuthService.instance.login(
       email: _email.text,
       password: _password.text,
+      expectedRole: _selectedRole,
     );
 
     if (!mounted) return;
@@ -51,13 +53,7 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    // API login is successful, but Firebase-dependent app features
-    // still require Firebase authentication.
-    setState(() {
-      _busy = false;
-      _error =
-          'MySQL login successful. Firebase app integration is still pending.';
-    });
+    if (mounted) Navigator.of(context).pop(true);
   }
 
   Future<void> _forgotPassword() async {
@@ -85,6 +81,36 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: _selectedRole,
+                      decoration: const InputDecoration(
+                        labelText: 'Sign in as',
+                        prefixIcon: Icon(Icons.admin_panel_settings_outlined),
+                        border: OutlineInputBorder(),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'student',
+                          child: Text('Student'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'teacher',
+                          child: Text('Teacher'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'admin',
+                          child: Text('Administrator'),
+                        ),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() => _selectedRole = value);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: 14),
                     TextFormField(
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,

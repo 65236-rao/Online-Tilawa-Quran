@@ -1,10 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-import '../../services/api/api_courses_service.dart';
+import '../../services/backend/backend.dart';
 import '../../services/backend/course_mapper.dart';
 import '../../widgets/course_card.dart';
 import '../../widgets/section_title.dart';
 import 'course_details_screen.dart';
+import '../learning/public_learning_screen.dart';
 
 class CoursesScreen extends StatefulWidget {
   const CoursesScreen({super.key});
@@ -21,6 +24,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
   List<Course> _remote = [];
   bool _loading = true;
   String? _loadError;
+  StreamSubscription<List<Map<String, dynamic>>>? _coursesSubscription;
 
   @override
   void initState() {
@@ -29,24 +33,39 @@ class _CoursesScreenState extends State<CoursesScreen> {
   }
 
   Future<void> _loadCourses() async {
+    await _coursesSubscription?.cancel();
     setState(() {
       _loading = true;
       _loadError = null;
     });
 
     try {
-      final rows = await ApiCoursesService.instance.getPublishedCourses();
-
+      _coursesSubscription = Backend.instance.courses.watchPublished().listen(
+        (rows) {
+          if (!mounted) return;
+          final courses = rows.map(courseFromMap).toList();
+          setState(() {
+            _remote = courses;
+            if (_selectedCategory != 'All' &&
+                !courses.any(
+                  (course) => course.category == _selectedCategory,
+                )) {
+              _selectedCategory = 'All';
+            }
+            _loading = false;
+            _loadError = null;
+          });
+        },
+        onError: (Object error) {
+          if (!mounted) return;
+          setState(() {
+            _loading = false;
+            _loadError = 'Unable to load courses. Please check your connection and try again.';
+          });
+        },
+      );
+    } catch (_) {
       if (!mounted) return;
-
-      setState(() {
-        _remote = rows.map(courseFromMap).toList();
-        _selectedCategory = 'All';
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
       setState(() {
         _loading = false;
         _loadError = 'Unable to load courses. Please check your connection and try again.';
@@ -80,6 +99,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
 
   @override
   void dispose() {
+    _coursesSubscription?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -98,6 +118,16 @@ class _CoursesScreenState extends State<CoursesScreen> {
           'Explore Courses',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
+        actions: [
+          TextButton.icon(
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const PublicLearningScreen()),
+            ),
+            icon: const Icon(Icons.school_outlined),
+            label: const Text('Free lessons'),
+          ),
+        ],
       ),
       body: SafeArea(
         child: Center(
@@ -142,15 +172,12 @@ class _CoursesScreenState extends State<CoursesScreen> {
                       padding: const EdgeInsets.only(bottom: 16),
                       child: CourseCard(
                         course: course,
-                        onTap: () async {
-                          final full = await courseWithLessons(course);
-
-                          if (!context.mounted) return;
-
+                        onTap: () {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => CourseDetailsScreen(course: full),
+                              builder: (_) =>
+                                  CourseDetailsScreen(course: course),
                             ),
                           );
                         },

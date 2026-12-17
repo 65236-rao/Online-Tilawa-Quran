@@ -19,6 +19,8 @@ dependencies:
   cloud_firestore: ^7.3.0
   just_audio: ^0.10.6
   http: ^1.7.0
+  firebase_storage: ^14.2.0
+  file_picker: ^13.6.3
 
 dev_dependencies:
   flutter_test:
@@ -29,6 +31,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/branding/
     - assets/quran/quran_en.json
     - assets/quran/quran_ur.json
     - assets/quran/LICENSE-quran-json-CC-BY-SA-4.0.txt

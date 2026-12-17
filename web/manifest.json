@@ -3,9 +3,9 @@
     "short_name": "TILAWA",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#073D2E",
-    "theme_color": "#073D2E",
-    "description": "TILAWA: read the Quran and learn with courses.",
+    "background_color": "#0B2D25",
+    "theme_color": "#123D32",
+    "description": "TILAWA: read, learn and grow with the Quran.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

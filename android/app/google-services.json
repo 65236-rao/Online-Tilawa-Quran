@@ -12,7 +12,12 @@
           "package_name": "com.example.online_quran_flutter"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "849983222755-0aau8uepnjqn0c7ismlpd6f3llgom4ps.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCPrMlcQ-NtyHGFPpYa-VPHKqCWXF4sEn0"
@@ -20,7 +25,55 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "849983222755-0aau8uepnjqn0c7ismlpd6f3llgom4ps.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "849983222755-qkolt8l8ortp7ic5cccgijlq2gvf85q8.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.onlineQuranFlutter"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:849983222755:android:d9168eac7c8e55dea966d6",
+        "android_client_info": {
+          "package_name": "com.onlinequran.system"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "849983222755-0aau8uepnjqn0c7ismlpd6f3llgom4ps.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCPrMlcQ-NtyHGFPpYa-VPHKqCWXF4sEn0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "849983222755-0aau8uepnjqn0c7ismlpd6f3llgom4ps.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "849983222755-qkolt8l8ortp7ic5cccgijlq2gvf85q8.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.onlineQuranFlutter"
+              }
+            }
+          ]
         }
       }
     }

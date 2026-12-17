@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../theme/app_brand.dart';
 
 import '../../services/backend/teacher_data.dart';
 
-const Color _green = Color(0xFF174D3A);
-const Color _cream = Color(0xFFFAF7EF);
-const Color _gold = Color(0xFFC99A35);
-const Color _text = Color(0xFF26352D);
-const Color _muted = Color(0xFF78847B);
+const Color _green = Color(0xFF123D32);
+const Color _cream = Color(0xFFF7F3E9);
+const Color _gold = Color(0xFFC5A66B);
+const Color _text = Color(0xFF24342E);
+const Color _muted = Color(0xFF78857E);
 
 class TeacherStudentsScreen extends StatefulWidget {
   const TeacherStudentsScreen({super.key});
@@ -20,6 +21,8 @@ class TeacherStudentsScreen extends StatefulWidget {
 class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -27,11 +30,27 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
     _loadLive();
   }
 
-  /// Replaces the sample students with real enrollments (if any).
   Future<void> _loadLive() async {
-    final rows = await TeacherData.students();
-    if (!mounted) return;
-    setState(() => _students = rows);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final rows = await TeacherData.students();
+      if (!mounted) return;
+      setState(() {
+        _students = rows;
+        _loading = false;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Teacher students Firestore load failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = error.toString();
+      });
+    }
   }
 
   List<Map<String, dynamic>> _students = [];
@@ -60,7 +79,11 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
               children: [
                 _buildHeader(),
                 Expanded(
-                  child: SingleChildScrollView(
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _loadError != null
+                      ? _buildLoadError()
+                      : SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,7 +239,7 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
                 ),
                 const SizedBox(height: 5),
                 const Text(
-                  'Sample enrolled students',
+                  'Enrolled in assigned courses',
                   style: TextStyle(color: Color(0xFFE2EADF), fontSize: 11),
                 ),
               ],
@@ -412,12 +435,20 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: const Color(0xFFEAE6DA)),
       ),
-      child: const Column(
+      child:       Column(
         children: [
-          Icon(Icons.search_off_rounded, color: _muted, size: 45),
+        Icon(
+          _searchQuery.isEmpty
+              ? Icons.groups_2_outlined
+              : Icons.search_off_rounded,
+          color: _muted,
+          size: 45,
+        ),
           SizedBox(height: 12),
           Text(
-            'No students found',
+          _searchQuery.isEmpty
+              ? 'No students are enrolled in your assigned courses yet.'
+              : 'No students found',
             style: TextStyle(
               color: _green,
               fontSize: 16,
@@ -426,7 +457,9 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
           ),
           SizedBox(height: 6),
           Text(
-            'Try a different name or course.',
+            _searchQuery.isEmpty
+                ? 'Approved course enrollments will appear here.'
+                : 'Try a different name or course.',
             textAlign: TextAlign.center,
             style: TextStyle(color: _muted, fontSize: 12),
           ),
@@ -434,6 +467,29 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
       ),
     );
   }
+
+  Widget _buildLoadError() => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.cloud_off_outlined, color: _muted, size: 42),
+          const SizedBox(height: 12),
+          Text(
+            'Could not load enrolled students.\n$_loadError',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _loadLive,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Try again'),
+          ),
+        ],
+      ),
+    ),
+  );
 
   void _showStudentDetails(Map<String, dynamic> student) {
     final progress = student['progress'] as double;

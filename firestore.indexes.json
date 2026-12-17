@@ -1,5 +1,7 @@
 {
   "indexes": [
+    { "collectionGroup": "users", "queryScope": "COLLECTION",
+      "fields": [ {"fieldPath":"role","order":"ASCENDING"}, {"fieldPath":"status","order":"ASCENDING"} ] },
     { "collectionGroup": "enrollments", "queryScope": "COLLECTION",
       "fields": [ {"fieldPath":"studentId","order":"ASCENDING"}, {"fieldPath":"enrolledAt","order":"DESCENDING"} ] },
     { "collectionGroup": "assignments", "queryScope": "COLLECTION",

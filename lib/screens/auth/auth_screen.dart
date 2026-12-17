@@ -1,9 +1,11 @@
+
 import 'package:flutter/material.dart';
 
-import '../../services/api/api_auth_service.dart';
+import '../../services/auth_service.dart';
 import '../../services/user_state_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/ornaments.dart';
+import 'pending_approval_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   final bool startOnRegister;
@@ -25,6 +27,7 @@ class _AuthScreenState extends State<AuthScreen> {
   );
   final _password = TextEditingController();
   final _name = TextEditingController();
+  final _phone = TextEditingController();
   final _regEmail = TextEditingController();
   final _regPassword = TextEditingController();
   final _regConfirm = TextEditingController();
@@ -34,26 +37,22 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _busy = false;
   String? _error;
   String _selectedRole = 'student';
+  String _loginRole = 'student';
 
-  // Email validation
   String? validateEmail(String? value) {
     if (value == null || value.trim().isEmpty) {
       return 'Please enter your email';
     }
-
     if (!RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(value.trim())) {
       return 'Please enter a valid email';
     }
-
     return null;
   }
 
-  // Password validation
   String? validatePassword(String? value) {
     if (value == null || value.length < 8) {
       return 'Password must be at least 8 characters';
     }
-
     return null;
   }
 
@@ -63,6 +62,7 @@ class _AuthScreenState extends State<AuthScreen> {
       _email,
       _password,
       _name,
+      _phone,
       _regEmail,
       _regPassword,
       _regConfirm,
@@ -80,33 +80,23 @@ class _AuthScreenState extends State<AuthScreen> {
       _error = null;
     });
 
-    try {
-      final r = await ApiAuthService.instance.login(
-        email: _email.text.trim(),
-        password: _password.text,
+    final r = await AuthService.instance.signIn(
+      email: _email.text.trim(),
+      password: _password.text,
+      expectedRole: _loginRole,
+    );
+
+    if (!mounted) return;
+
+    if (r.ok) {
+      UserStateService.instance.setRememberedEmail(
+        _remember ? _email.text.trim() : '',
       );
-
-      if (!mounted) return;
-
-      if (r.ok) {
-        UserStateService.instance.setRememberedEmail(
-          _remember ? _email.text.trim() : '',
-        );
-
-        Navigator.of(context).pop(true);
-        return;
-      }
-
+      Navigator.of(context).pop(true);
+    } else {
       setState(() {
         _busy = false;
         _error = r.message;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() {
-        _busy = false;
-        _error = 'Login failed. Please check your server connection.';
       });
     }
   }
@@ -119,47 +109,65 @@ class _AuthScreenState extends State<AuthScreen> {
       _error = null;
     });
 
-    try {
-      final r = await ApiAuthService.instance.register(
-        name: _name.text.trim(),
-        email: _regEmail.text.trim(),
-        password: _regPassword.text,
-        role: _selectedRole,
+    final r = await AuthService.instance.signUp(
+      name: _name.text.trim(),
+      email: _regEmail.text.trim(),
+      password: _regPassword.text,
+      phone: _phone.text.trim(),
+      role: _selectedRole,
+    );
+
+    if (!mounted) return;
+
+    if (r.ok) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => PendingApprovalScreen(
+            email: _regEmail.text.trim(),
+            role: _selectedRole == 'teacher' ? 'Teacher' : 'Student',
+            submittedDate: 'Today',
+          ),
+        ),
       );
 
       if (!mounted) return;
 
-      if (r.ok) {
-        setState(() {
-          _busy = false;
-          _register = false;
-          _email.text = _regEmail.text.trim();
-          _password.clear();
-          _regPassword.clear();
-          _regConfirm.clear();
-          _error = r.message;
-        });
-        return;
-      }
-
+      setState(() {
+        _busy = false;
+        _register = false;
+      });
+    } else {
       setState(() {
         _busy = false;
         _error = r.message;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() {
-        _busy = false;
-        _error = 'Registration failed. Please check your server connection.';
       });
     }
   }
 
   Future<void> _forgot() async {
+    final email = _register
+        ? _regEmail.text.trim()
+        : _email.text.trim();
+
+    if (email.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter your email first.')),
+      );
+      return;
+    }
+
+    final result =
+        await AuthService.instance.sendPasswordReset(email);
+
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('MySQL password reset has not been configured yet.'),
+      SnackBar(
+        content: Text(
+          result.ok
+              ? 'Password reset email sent.'
+              : result.message ?? 'Password reset failed.',
+        ),
       ),
     );
   }
@@ -174,7 +182,8 @@ class _AuthScreenState extends State<AuthScreen> {
   Widget _tab(String text, bool selected, VoidCallback onTap) => Expanded(
     child: GestureDetector(
       onTap: _busy ? null : onTap,
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
         height: 44,
         alignment: Alignment.center,
         decoration: BoxDecoration(
@@ -200,10 +209,114 @@ class _AuthScreenState extends State<AuthScreen> {
     onPressed: () => setState(() => _hide = !_hide),
   );
 
+  Widget _roleChoice(String value, String label, IconData icon) {
+    final selected = _loginRole == value;
+    return ChoiceChip(
+      selected: selected,
+      avatar: Icon(
+        icon,
+        size: 18,
+        color: selected ? Colors.white : AppColors.emerald,
+      ),
+      label: Text(label),
+      onSelected: _busy
+          ? null
+          : (_) => setState(() {
+              _loginRole = value;
+              _error = null;
+            }),
+      selectedColor: AppColors.emerald,
+      backgroundColor: Colors.white,
+      side: BorderSide(color: selected ? AppColors.emerald : AppColors.border),
+      labelStyle: TextStyle(
+        color: selected ? Colors.white : AppColors.ink,
+        fontWeight: FontWeight.w700,
+      ),
+      showCheckmark: false,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+    );
+  }
+
+  Widget _accountTypeCard({
+    required String role,
+    required String title,
+    required String description,
+    required IconData icon,
+  }) {
+    final selected = _selectedRole == role;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: '$title account. $description',
+        child: InkWell(
+          onTap: _busy ? null : () => setState(() => _selectedRole = role),
+          borderRadius: BorderRadius.circular(16),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            constraints: const BoxConstraints(minHeight: 116),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: selected ? AppColors.paleYellow : Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: selected ? AppColors.emerald : AppColors.border,
+                width: selected ? 1.6 : 1,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: AppColors.emerald, size: 24),
+                const SizedBox(height: 10),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  description,
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 11,
+                    height: 1.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _loginForm() => Form(
     key: _loginKey,
     child: Column(
       children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Continue as',
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(color: AppColors.ink, fontWeight: FontWeight.w700),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            _roleChoice('student', 'Student', Icons.school_outlined),
+            _roleChoice('teacher', 'Teacher', Icons.co_present_outlined),
+            _roleChoice('admin', 'Admin', Icons.admin_panel_settings_outlined),
+          ],
+        ),
+        const SizedBox(height: 16),
         TextFormField(
           controller: _email,
           keyboardType: TextInputType.emailAddress,
@@ -286,28 +399,47 @@ class _AuthScreenState extends State<AuthScreen> {
               : null,
         ),
         const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          initialValue: _selectedRole,
-          decoration: _dec('Select Role', Icons.school_outlined),
-          items: const [
-            DropdownMenuItem(value: 'student', child: Text('Student')),
-            DropdownMenuItem(value: 'teacher', child: Text('Teacher')),
-          ],
-          onChanged: _busy
-              ? null
-              : (value) {
-                  if (value != null) {
-                    setState(() => _selectedRole = value);
-                  }
-                },
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Choose account type',
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(color: AppColors.ink, fontWeight: FontWeight.w700),
+          ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _accountTypeCard(
+              role: 'student',
+              title: 'Student',
+              description: 'Learn and track progress',
+              icon: Icons.school_outlined,
+            ),
+            const SizedBox(width: 10),
+            _accountTypeCard(
+              role: 'teacher',
+              title: 'Teacher',
+              description: 'Teach and guide learners',
+              icon: Icons.co_present_outlined,
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
         TextFormField(
           controller: _regEmail,
           keyboardType: TextInputType.emailAddress,
           autofillHints: const [AutofillHints.email],
           decoration: _dec('Email Address', Icons.mail_outline),
           validator: validateEmail,
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          controller: _phone,
+          keyboardType: TextInputType.phone,
+          autofillHints: const [AutofillHints.telephoneNumber],
+          decoration: _dec('Phone number (optional)', Icons.phone_outlined),
         ),
         const SizedBox(height: 12),
         TextFormField(

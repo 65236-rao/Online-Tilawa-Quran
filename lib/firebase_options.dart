@@ -17,10 +17,7 @@ import 'package:flutter/foundation.dart'
 class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform {
     if (kIsWeb) {
-      throw UnsupportedError(
-        'DefaultFirebaseOptions have not been configured for web - '
-        'you can reconfigure this by running the FlutterFire CLI again.',
-      );
+      return web;
     }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
@@ -58,5 +55,14 @@ class DefaultFirebaseOptions {
     messagingSenderId: '849983222755',
     projectId: 'online-quran-system',
     storageBucket: 'online-quran-system.firebasestorage.app',
+  );
+  static const FirebaseOptions web = FirebaseOptions(
+    apiKey: 'AIzaSyCQBWaMPS3Lk_quoF4XaYRYpYuaUbsdPIM',
+    appId: '1:849983222755:web:9dd0cd985ab17b3aa966d6',
+    messagingSenderId: '849983222755',
+    projectId: 'online-quran-system',
+    authDomain: 'online-quran-system.firebaseapp.com',
+    storageBucket: 'online-quran-system.firebasestorage.app',
+    measurementId: 'G-LX4H81QPLF',
   );
 }

@@ -22,6 +22,8 @@ class Course {
   final String duration;
   final String category;
   final String description;
+  final String objectives;
+  final String imageUrl;
   final String instructorBio;
   final int students;
   final IconData icon;
@@ -35,6 +37,8 @@ class Course {
     required this.duration,
     required this.category,
     required this.description,
+    this.objectives = '',
+    this.imageUrl = '',
     required this.instructorBio,
     required this.students,
     required this.icon,
@@ -238,6 +242,16 @@ class CourseCard extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 150),
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
+        image: course.imageUrl.trim().isEmpty
+            ? null
+            : DecorationImage(
+                image: NetworkImage(course.imageUrl),
+                fit: BoxFit.cover,
+                colorFilter: ColorFilter.mode(
+                  appEmerald.withValues(alpha: 0.62),
+                  BlendMode.darken,
+                ),
+              ),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,

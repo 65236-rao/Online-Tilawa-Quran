@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../theme/app_brand.dart';
+import '../../theme/brand_mark.dart';
 
 import '../../services/backend/teacher_data.dart';
 import 'teacher_course_manager_screen.dart';
 
-const Color teacherGreen = Color(0xFF0B563F);
-const Color teacherCream = Color(0xFFF6F3E9);
-const Color teacherGold = Color(0xFFD8B85E);
-const Color teacherText = Color(0xFF26352D);
-const Color teacherMuted = Color(0xFF78847B);
+const Color teacherGreen = Color(0xFF123D32);
+const Color teacherCream = Color(0xFFF7F3E9);
+const Color teacherGold = Color(0xFFC5A66B);
+const Color teacherText = Color(0xFF24342E);
+const Color teacherMuted = Color(0xFF78857E);
 
 class TeacherDashboardScreen extends StatefulWidget {
   const TeacherDashboardScreen({super.key});
@@ -27,6 +29,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   List<Map<String, String>> _classes = [];
   List<Map<String, String>> _activities = [];
   List<Map<String, dynamic>> _studentRows = [];
+  bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -35,19 +39,34 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   }
 
   Future<void> _load() async {
-    final o = await TeacherData.overview();
-    final studentRows = await TeacherData.students();
-    if (!mounted) return;
     setState(() {
-      _name = o['name'] as String;
-      _students = o['students'] as int;
-      _courses = o['courses'] as int;
-      _pending = o['pending'] as int;
-      _quizzes = o['quizzes'] as int;
-      _classes = o['classes'] as List<Map<String, String>>;
-      _activities = o['activities'] as List<Map<String, String>>;
-      _studentRows = studentRows;
+      _loading = true;
+      _loadError = null;
     });
+    try {
+      final o = await TeacherData.overview();
+      final studentRows = await TeacherData.students();
+      if (!mounted) return;
+      setState(() {
+        _name = o['name'] as String;
+        _students = o['students'] as int;
+        _courses = o['courses'] as int;
+        _pending = o['pending'] as int;
+        _quizzes = o['quizzes'] as int;
+        _classes = o['classes'] as List<Map<String, String>>;
+        _activities = o['activities'] as List<Map<String, String>>;
+        _studentRows = studentRows;
+        _loading = false;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Teacher dashboard Firestore load failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = error.toString();
+      });
+    }
   }
 
   Widget _buildStudentProgress() {
@@ -128,7 +147,32 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     return Scaffold(
       backgroundColor: teacherCream,
       body: SafeArea(
-        child: SingleChildScrollView(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _loadError != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.cloud_off_outlined, size: 42),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Could not load the teacher dashboard.\n$_loadError',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _load,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Try again'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Center(
             child: ConstrainedBox(
@@ -154,7 +198,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   const SizedBox(height: 14),
                   if (_classes.isEmpty)
                     _emptyNote(
-                      'No courses yet. Create or seed a course first.',
+                      'No courses have been assigned to your account yet.',
                     ),
                   ..._classes.map(_buildClassCard),
                   const SizedBox(height: 28),
@@ -187,19 +231,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   Widget _buildHeader(BuildContext context) {
     return Row(
       children: [
-        Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: teacherGreen,
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: const Icon(
-            Icons.mosque_outlined,
-            color: Colors.white,
-            size: 27,
-          ),
-        ),
+        const TilawaBrandMark(size: 48),
         const SizedBox(width: 12),
         const Expanded(
           child: Column(

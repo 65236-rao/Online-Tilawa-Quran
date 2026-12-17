@@ -15,12 +15,16 @@ class ApiAuthService {
 
   static final ApiAuthService instance = ApiAuthService._();
 
-  static const String baseUrl = 'http://localhost:5000';
+  static const String baseUrl = String.fromEnvironment(
+    'TILAWA_API_URL',
+    defaultValue: 'http://localhost:5000',
+  );
 
   Future<ApiAuthResult> register({
     required String name,
     required String email,
     required String password,
+    String? phone,
     String role = 'student',
   }) async {
     try {
@@ -32,6 +36,7 @@ class ApiAuthService {
               'full_name': name.trim(),
               'email': email.trim(),
               'password': password,
+              'phone': phone?.trim(),
               'role': role,
             }),
           )
@@ -54,6 +59,7 @@ class ApiAuthService {
   Future<ApiAuthResult> login({
     required String email,
     required String password,
+    String expectedRole = 'student',
   }) async {
     try {
       final response = await http
@@ -76,6 +82,16 @@ class ApiAuthService {
         final role = (user['role'] ?? data['role'] ?? 'student')
             .toString()
             .toLowerCase();
+
+        if (role != expectedRole) {
+          await prefs.remove('api_token');
+          await prefs.remove('api_role');
+          return ApiAuthResult(
+            ok: false,
+            message:
+                'This account is registered as ${role[0].toUpperCase()}${role.substring(1)}. Choose that account type and try again.',
+          );
+        }
 
         await prefs.setString('api_token', data['token']);
         await prefs.setString('api_role', role);

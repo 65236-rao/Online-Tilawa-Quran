@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-const Color appEmerald = Color(0xFF0B563F);
-const Color appCream = Color(0xFFF6F3E9);
-const Color appGold = Color(0xFFD8B85E);
-const Color appInk = Color(0xFF24352D);
-const Color appMuted = Color(0xFF778078);
+const Color appEmerald = Color(0xFF123D32);
+const Color appCream = Color(0xFFF7F3E9);
+const Color appGold = Color(0xFFC5A66B);
+const Color appInk = Color(0xFF24342E);
+const Color appMuted = Color(0xFF78857E);
 
 class SectionTitle extends StatelessWidget {
   final String title;

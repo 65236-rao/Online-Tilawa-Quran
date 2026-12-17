@@ -76,7 +76,17 @@ class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
     }
     try {
       final enrollments = await Backend.instance.enrollments.watchMine().first;
-      final ids = [for (final e in enrollments) e['courseId'].toString()];
+      final approved = enrollments.where(
+        (e) =>
+            [
+              'approved',
+              'enrolled',
+              'in_progress',
+              'completed',
+            ].contains(e['status']) ||
+            e['status'] == null,
+      );
+      final ids = [for (final e in approved) e['courseId'].toString()];
       if (ids.isEmpty) {
         setState(() {
           _loading = false;
@@ -90,6 +100,7 @@ class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
         for (final c in courses)
           c['id'].toString(): (c['title'] ?? '').toString(),
       };
+      ids.removeWhere((id) => !titles.containsKey(id));
       final rows = await Backend.instance.assignments.forCourses(ids);
       rows.sort((a, b) {
         final x = a['dueDate'], y = b['dueDate'];

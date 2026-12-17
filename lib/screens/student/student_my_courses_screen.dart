@@ -45,19 +45,24 @@ class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
       return;
     }
     try {
-      final enr = await Backend.instance.enrollments.watchMine().first;
+      final enr = (await Backend.instance.enrollments.watchMine().first)
+          .where(
+            (enrollment) =>
+                [
+                  'approved',
+                  'enrolled',
+                  'in_progress',
+                  'completed',
+                ].contains(enrollment['status']) ||
+                enrollment['status'] == null,
+          )
+          .toList();
       final items = <_Enrolled>[];
       for (final e in enr) {
         final id = e['courseId'].toString();
-        Map<String, dynamic>? c;
-        try {
-          c = await Backend.instance.courses.byId(id);
-        } catch (_) {}
-        if (c == null) continue; // unpublished or deleted
-        var lessons = <Map<String, dynamic>>[];
-        try {
-          lessons = await Backend.instance.courses.lessons(id);
-        } catch (_) {}
+        final c = await Backend.instance.courses.byId(id);
+        if (c == null) continue;
+        final lessons = await Backend.instance.courses.publishedLessons(id);
         items.add(_Enrolled(c, e, lessons));
       }
       if (!mounted) return;
@@ -68,7 +73,9 @@ class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
             ? 'You have not enrolled in any course yet. Open the Courses tab and tap Enroll.'
             : null;
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      debugPrint('My Courses Firestore load failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -173,6 +180,44 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
 
   String get _courseId => widget.item.course['id'].toString();
 
+  void _openLesson(Map<String, dynamic> lesson) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text((lesson['title'] ?? '').toString()),
+        content: SizedBox(
+          width: 560,
+          child: SingleChildScrollView(
+            child: Text(
+              [
+                if ((lesson['description'] ?? '').toString().isNotEmpty)
+                  lesson['description'].toString(),
+                if ((lesson['content'] ?? '').toString().isNotEmpty)
+                  lesson['content'].toString(),
+                if ((lesson['learningObjectives'] ?? '').toString().isNotEmpty)
+                  'Learning objectives:\n${lesson['learningObjectives']}',
+                if ((lesson['arabicText'] ?? '').toString().isNotEmpty)
+                  'Arabic text:\n${lesson['arabicText']}',
+                if ((lesson['translation'] ?? '').toString().isNotEmpty)
+                  'Translation or gloss:\n${lesson['translation']}',
+                if ((lesson['examples'] ?? '').toString().isNotEmpty)
+                  'Examples:\n${lesson['examples']}',
+                if ((lesson['exercises'] ?? '').toString().isNotEmpty)
+                  'Practice:\n${lesson['exercises']}',
+              ].join('\n\n'),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _toggle(String lessonId, bool value) async {
     final before = Set<String>.of(_done);
     setState(() => value ? _done.add(lessonId) : _done.remove(lessonId));
@@ -181,6 +226,7 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
         _courseId,
         _done.toList(),
         widget.item.lessons.length,
+        lastLessonId: _done.isEmpty ? null : _done.last,
       );
     } catch (_) {
       if (!mounted) return;
@@ -229,6 +275,15 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
   Widget build(BuildContext context) {
     final lessons = widget.item.lessons;
     final progress = lessons.isEmpty ? 0.0 : _done.length / lessons.length;
+    Map<String, dynamic>? lastCompleted;
+    if (_done.isNotEmpty) {
+      for (final lesson in lessons) {
+        if (lesson['id'] == _done.last) {
+          lastCompleted = lesson;
+          break;
+        }
+      }
+    }
     return Scaffold(
       appBar: AppBar(
         title: Text((widget.item.course['title'] ?? '').toString()),
@@ -242,6 +297,16 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
             LinearProgressIndicator(value: progress.clamp(0.0, 1.0).toDouble()),
             const SizedBox(height: 6),
             Text('${_done.length} of ${lessons.length} lessons complete'),
+            if (lastCompleted != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => _openLesson(lastCompleted!),
+                icon: const Icon(Icons.play_arrow),
+                label: Text(
+                  'Continue from ${(lastCompleted['title'] ?? 'last lesson')}',
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             if (lessons.isEmpty)
               const Text('The teacher has not added lessons yet.'),
@@ -251,7 +316,12 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
                   value: _done.contains(l['id']),
                   onChanged: (v) => _toggle(l['id'].toString(), v ?? false),
                   title: Text((l['title'] ?? '').toString()),
-                  subtitle: Text((l['duration'] ?? '').toString()),
+                  subtitle: Text((l['description'] ?? '').toString()),
+                  secondary: IconButton(
+                    tooltip: 'Open lesson',
+                    onPressed: () => _openLesson(l),
+                    icon: const Icon(Icons.menu_book_outlined),
+                  ),
                 ),
               ),
             const SizedBox(height: 16),

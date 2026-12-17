@@ -1,8 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
-import '../../services/api/api_teacher_course_service.dart';
-import '../../services/api/api_lesson_service.dart';
-import '../../services/api/api_course_request_service.dart';
+import '../../services/backend/backend.dart';
 
 class TeacherCourseManagerScreen extends StatefulWidget {
   const TeacherCourseManagerScreen({super.key});
@@ -16,6 +15,8 @@ class _TeacherCourseManagerScreenState
     extends State<TeacherCourseManagerScreen> {
   List<Map<String, dynamic>> courses = [];
   bool loading = true;
+  String? loadError;
+  StreamSubscription<List<Map<String, dynamic>>>? _coursesSubscription;
 
   @override
   void initState() {
@@ -23,18 +24,37 @@ class _TeacherCourseManagerScreenState
     loadCourses();
   }
 
+  @override
+  void dispose() {
+    _coursesSubscription?.cancel();
+    super.dispose();
+  }
+
   Future<void> loadCourses() async {
     try {
-      final result = await ApiTeacherCourseService.instance.getMine();
-      if (!mounted) return;
-      setState(() {
-        courses = result;
-        loading = false;
-      });
+      _coursesSubscription = Backend.instance.courses.watchMine().listen(
+        (rows) {
+          if (!mounted) return;
+          setState(() {
+            courses = rows;
+            loading = false;
+            loadError = null;
+          });
+        },
+        onError: (Object error) {
+          if (!mounted) return;
+          setState(() {
+            loading = false;
+            loadError = error.toString();
+          });
+        },
+      );
     } catch (e) {
       if (!mounted) return;
-      setState(() => loading = false);
-      message('Could not load courses: $e');
+      setState(() {
+        loading = false;
+        loadError = e.toString();
+      });
     }
   }
 
@@ -60,25 +80,24 @@ class _TeacherCourseManagerScreenState
   }
 
   Future<void> viewRequests() async {
+    if (!mounted) return;
     try {
-      final requests = await ApiCourseRequestService.instance.getMine();
-
+      final rows = await Backend.instance.courseRequests.watchMine().first;
       if (!mounted) return;
-
-      showDialog(
+      showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('My Course Requests'),
           content: SizedBox(
             width: 450,
-            child: requests.isEmpty
+            child: rows.isEmpty
                 ? const Text('You have not submitted any course requests.')
                 : ListView.separated(
                     shrinkWrap: true,
-                    itemCount: requests.length,
+                    itemCount: rows.length,
                     separatorBuilder: (_, _) => const Divider(),
                     itemBuilder: (context, index) {
-                      final request = requests[index];
+                      final request = rows[index];
                       final status = (request['status'] ?? 'pending')
                           .toString();
 
@@ -121,12 +140,11 @@ class _TeacherCourseManagerScreenState
 
   Future<void> changeStatus(Map<String, dynamic> course, bool publish) async {
     try {
-      await ApiTeacherCourseService.instance.update(
-        id: (course['id'] as num).toInt(),
-        title: course['title'].toString(),
-        description: (course['description'] ?? '').toString(),
-        level: (course['level'] ?? 'Beginner').toString(),
-        status: publish ? 'published' : 'draft',
+      await Backend.instance.courses.update(
+        course['id'] as String,
+        {
+          'published': publish,
+        },
       );
 
       message(publish ? 'Course published.' : 'Course unpublished.');
@@ -160,13 +178,34 @@ class _TeacherCourseManagerScreenState
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => openForm(),
         icon: const Icon(Icons.add),
-        label: const Text('New course'),
+        label: const Text('Request course'),
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
+          : loadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.cloud_off_outlined, size: 48, color: Colors.red),
+                    const SizedBox(height: 12),
+                    Text(loadError!, textAlign: TextAlign.center),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: loadCourses,
+                      child: const Text('Try Again'),
+                    ),
+                  ],
+                ),
+              ),
+            )
           : courses.isEmpty
           ? const Center(
-              child: Text('No courses found. Add your first course.'),
+              child: Text(
+                'No courses assigned to you. Request a course or contact an administrator.',
+              ),
             )
           : RefreshIndicator(
               onRefresh: loadCourses,
@@ -176,7 +215,7 @@ class _TeacherCourseManagerScreenState
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, index) {
                   final course = courses[index];
-                  final published = course['status'] == 'published';
+                  final published = course['published'] == true;
 
                   return Card(
                     child: Padding(
@@ -199,28 +238,36 @@ class _TeacherCourseManagerScreenState
                               ),
                               PopupMenuButton<String>(
                                 onSelected: (value) {
-                                  if (value == 'edit') {
-                                    openForm(course);
-                                  } else if (value == 'lessons') {
+                                  if (value == 'lessons') {
                                     openLessons(course);
+                                  } else if (value == 'publish') {
+                                    changeStatus(course, true);
+                                  } else if (value == 'unpublish') {
+                                    changeStatus(course, false);
                                   }
                                 },
-                                itemBuilder: (_) => const [
-                                  PopupMenuItem(
+                                itemBuilder: (_) => [
+                                  const PopupMenuItem(
                                     value: 'lessons',
                                     child: Text('Manage lessons'),
                                   ),
-                                  PopupMenuItem(
-                                    value: 'edit',
-                                    child: Text('Edit course'),
-                                  ),
+                                  if (!published)
+                                    const PopupMenuItem(
+                                      value: 'publish',
+                                      child: Text('Publish'),
+                                    )
+                                  else
+                                    const PopupMenuItem(
+                                      value: 'unpublish',
+                                      child: Text('Unpublish'),
+                                    ),
                                 ],
                               ),
                             ],
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            '${course['level'] ?? 'Beginner'} â€¢ '
+                            '${course['level'] ?? 'Beginner'} • '
                             'Course ID: ${course['id']}',
                           ),
                           const SizedBox(height: 8),
@@ -256,7 +303,7 @@ class _TeacherCourseManagerScreenState
   }
 }
 
-// COURSE FORM
+// COURSE REQUEST FORM (replaces SQL course creation)
 
 class _CourseFormScreen extends StatefulWidget {
   final Map<String, dynamic>? course;
@@ -307,27 +354,27 @@ class _CourseFormScreenState extends State<_CourseFormScreen> {
 
     try {
       if (editing) {
-        await ApiTeacherCourseService.instance.update(
-          id: (widget.course!['id'] as num).toInt(),
-          title: title.text.trim(),
-          description: description.text.trim(),
-          level: level,
-          status: (widget.course!['status'] ?? 'draft').toString(),
+        await Backend.instance.courses.update(
+          widget.course!['id'] as String,
+          {
+            'title': title.text.trim(),
+            'description': description.text.trim(),
+            'level': level,
+          },
         );
       } else {
-        final message = await ApiCourseRequestService.instance.submitRequest(
+        await Backend.instance.courseRequests.submit(
           title: title.text.trim(),
           description: description.text.trim(),
           level: level,
         );
-
-        if (!mounted) return;
-
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
       }
 
       if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(editing ? 'Course updated.' : 'Course request submitted.')));
+
       Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
@@ -340,7 +387,7 @@ class _CourseFormScreenState extends State<_CourseFormScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(editing ? 'Edit Course' : 'New Course')),
+      appBar: AppBar(title: Text(editing ? 'Edit Course' : 'Request Course')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -385,7 +432,7 @@ class _CourseFormScreenState extends State<_CourseFormScreen> {
             onPressed: saving ? null : save,
             child: saving
                 ? const CircularProgressIndicator()
-                : const Text('Save course'),
+                : Text(editing ? 'Save course' : 'Submit request'),
           ),
         ],
       ),
@@ -407,8 +454,10 @@ class _LessonsScreen extends StatefulWidget {
 class _LessonsScreenState extends State<_LessonsScreen> {
   List<Map<String, dynamic>> lessons = [];
   bool loading = true;
+  String? loadError;
+  StreamSubscription<List<Map<String, dynamic>>>? _lessonsSubscription;
 
-  int get courseId => (widget.course['id'] as num).toInt();
+  String get courseId => widget.course['id'] as String;
 
   @override
   void initState() {
@@ -416,17 +465,34 @@ class _LessonsScreenState extends State<_LessonsScreen> {
     loadLessons();
   }
 
+  @override
+  void dispose() {
+    _lessonsSubscription?.cancel();
+    super.dispose();
+  }
+
   Future<void> loadLessons() async {
     setState(() => loading = true);
 
     try {
-      final result = await ApiLessonService.instance.getLessons(courseId);
-
-      if (!mounted) return;
-      setState(() {
-        lessons = result;
-        loading = false;
-      });
+      _lessonsSubscription =
+          Backend.instance.courses.watchLessons(courseId).listen(
+        (rows) {
+          if (!mounted) return;
+          setState(() {
+            lessons = rows;
+            loading = false;
+            loadError = null;
+          });
+        },
+        onError: (Object error) {
+          if (!mounted) return;
+          setState(() {
+            loading = false;
+            loadError = error.toString();
+          });
+        },
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => loading = false);
@@ -525,12 +591,17 @@ class _LessonsScreenState extends State<_LessonsScreen> {
     }
 
     try {
-      await ApiLessonService.instance.addLesson(
-        courseId: courseId,
-        title: t,
-        description: d,
-        content: c,
-        lessonOrder: lessons.length + 1,
+      await Backend.instance.courses.addLesson(
+        courseId,
+        {
+          'title': t,
+          'description': d,
+          'content': c,
+          'teacherId': Backend.instance.uid,
+          'published': false,
+          'reviewStatus': 'draft',
+          'order': lessons.length + 1,
+        },
       );
 
       await loadLessons();
@@ -563,6 +634,25 @@ class _LessonsScreenState extends State<_LessonsScreen> {
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
+          : loadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.cloud_off_outlined, size: 48, color: Colors.red),
+                    const SizedBox(height: 12),
+                    Text(loadError!, textAlign: TextAlign.center),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: loadLessons,
+                      child: const Text('Try Again'),
+                    ),
+                  ],
+                ),
+              ),
+            )
           : lessons.isEmpty
           ? const Center(child: Text('No lessons found for this course.'))
           : RefreshIndicator(

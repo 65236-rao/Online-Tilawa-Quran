@@ -25,13 +25,14 @@ Course courseFromMap(Map<String, dynamic> m) {
   final title = (m['title'] ?? '').toString();
   final level = (m['level'] ?? 'Beginner').toString();
 
-  final category = title.toLowerCase().contains('tajweed')
+  final inferredCategory = title.toLowerCase().contains('tajweed')
       ? 'Tajweed'
       : title.toLowerCase().contains('memorization')
       ? 'Memorization'
       : title.toLowerCase().contains('translation')
       ? 'Arabic'
       : 'Quran Reading';
+  final category = (m['category'] ?? inferredCategory).toString();
 
   return Course(
     id: m['id']?.toString(),
@@ -41,6 +42,8 @@ Course courseFromMap(Map<String, dynamic> m) {
     duration: (m['duration'] ?? 'Self-paced').toString(),
     category: category,
     description: (m['description'] ?? '').toString(),
+    objectives: (m['objectives'] ?? '').toString(),
+    imageUrl: (m['imageUrl'] ?? '').toString(),
     instructorBio: (m['instructorBio'] ?? '').toString(),
     students: (m['studentCount'] as num?)?.toInt() ?? 0,
     icon: iconForCategory(category),
@@ -53,7 +56,7 @@ Future<Course> courseWithLessons(Course c) async {
   if (c.id == null || !backendReady) return c;
 
   try {
-    final rows = await Backend.instance.courses.lessons(c.id!);
+    final rows = await Backend.instance.courses.publishedLessons(c.id!);
 
     return Course(
       id: c.id,
@@ -63,6 +66,8 @@ Future<Course> courseWithLessons(Course c) async {
       duration: c.duration,
       category: c.category,
       description: c.description,
+      objectives: c.objectives,
+      imageUrl: c.imageUrl,
       instructorBio: c.instructorBio,
       students: c.students,
       icon: c.icon,

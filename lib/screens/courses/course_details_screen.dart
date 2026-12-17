@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../services/api/api_enrollment_service.dart';
-import '../../services/api/api_lesson_service.dart';
+import '../../services/backend/backend.dart';
 import '../../widgets/course_card.dart';
 import '../../widgets/section_title.dart';
 
@@ -53,23 +52,27 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
     });
 
     try {
-      final enrollments = await ApiEnrollmentService.instance
-          .getMyEnrollments();
-
-      final matching = enrollments.where((enrollment) {
-        return enrollment['course_id']?.toString() == course.id;
-      }).toList();
+      String? status;
+      final enrollment = await Backend.instance.enrollments.getForCourse(
+        course.id!,
+      );
+      status = enrollment == null
+          ? null
+          : (enrollment['status'] ?? 'approved').toString().toLowerCase();
 
       if (!mounted) return;
 
       setState(() {
-        _enrollmentStatus = matching.isEmpty
-            ? null
-            : matching.first['status']?.toString().toLowerCase();
+        _enrollmentStatus = status;
         _checkingEnrollment = false;
       });
 
-      if (_enrollmentStatus == 'approved' || _enrollmentStatus == 'completed') {
+      if ([
+        'approved',
+        'enrolled',
+        'in_progress',
+        'completed',
+      ].contains(_enrollmentStatus)) {
         await _loadLessons();
       }
     } catch (e) {
@@ -85,16 +88,15 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
   Future<void> _loadLessons() async {
     if (course.id == null) return;
 
-    final courseId = int.tryParse(course.id!);
-    if (courseId == null) return;
-
     setState(() {
       _lessonsLoading = true;
       _lessonsError = null;
     });
 
     try {
-      final lessons = await ApiLessonService.instance.getLessons(courseId);
+      final lessons = await Backend.instance.courses.publishedLessons(
+        course.id!,
+      );
 
       if (!mounted) return;
 
@@ -120,26 +122,19 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
       return;
     }
 
-    final courseId = int.tryParse(course.id!);
-
-    if (courseId == null) {
-      _showMessage(context, 'Invalid course ID.');
-      return;
-    }
-
     setState(() {
       _isEnrolling = true;
     });
 
     try {
-      final result = await ApiEnrollmentService.instance.enroll(courseId);
+      final message = await _enrollInFirestore();
 
       if (!mounted) return;
 
       if (!context.mounted) return;
       _showMessage(
         context,
-        result['message'] ?? 'Enrollment request submitted successfully.',
+        message,
       );
 
       await _loadEnrollmentStatus();
@@ -154,6 +149,11 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
         });
       }
     }
+  }
+
+  Future<String> _enrollInFirestore() async {
+    await Backend.instance.enrollments.enroll(course.id!);
+    return 'Enrollment request submitted. Lessons unlock after admin approval.';
   }
 
   Widget _buildEnrollmentAction(BuildContext context) {
@@ -220,44 +220,56 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
         ),
       };
 
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFE8E5DA)),
-        ),
-        child: Row(
-          children: [
-            Icon(statusInfo.$3, color: statusInfo.$4, size: 30),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    statusInfo.$1,
-                    style: const TextStyle(
-                      color: appInk,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 15,
-                    ),
+      return Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFE8E5DA)),
+            ),
+            child: Row(
+              children: [
+                Icon(statusInfo.$3, color: statusInfo.$4, size: 30),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        statusInfo.$1,
+                        style: const TextStyle(
+                          color: appInk,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        statusInfo.$2,
+                        style: const TextStyle(
+                          color: appMuted,
+                          fontSize: 12,
+                          height: 1.5,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 5),
-                  Text(
-                    statusInfo.$2,
-                    style: const TextStyle(
-                      color: appMuted,
-                      fontSize: 12,
-                      height: 1.5,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
+            ),
+          ),
+          if (status == 'rejected') ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () => _enroll(context),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Request enrollment again'),
             ),
           ],
-        ),
+        ],
       );
     }
 
@@ -488,11 +500,18 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
   }
 
   Widget _buildOutcomes() {
-    const outcomes = [
-      'Build a regular Quran learning routine.',
-      'Study topics through structured lessons.',
-      'Review lessons as you progress.',
-    ];
+    final outcomes = course.objectives
+        .split(RegExp(r'[\n;]'))
+        .map((item) => item.trim())
+        .where((item) => item.isNotEmpty)
+        .toList();
+    if (outcomes.isEmpty) {
+      outcomes.addAll([
+        'Build a regular Quran learning routine.',
+        'Study topics through structured lessons.',
+        'Review lessons as you progress.',
+      ]);
+    }
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -533,8 +552,12 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
   }
 
   Widget _buildCurriculum(BuildContext context) {
-    final canViewLessons =
-        _enrollmentStatus == 'approved' || _enrollmentStatus == 'completed';
+    final canViewLessons = [
+      'approved',
+      'enrolled',
+      'in_progress',
+      'completed',
+    ].contains(_enrollmentStatus);
 
     if (!canViewLessons) {
       return Container(
@@ -607,10 +630,26 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
           final title = lesson['title']?.toString() ?? 'Lesson';
           final description = lesson['description']?.toString() ?? '';
           final content = lesson['content']?.toString() ?? '';
+          final objectives = lesson['learningObjectives']?.toString() ?? '';
+          final arabicText = lesson['arabicText']?.toString() ?? '';
+          final translation = lesson['translation']?.toString() ?? '';
+          final examples = lesson['examples']?.toString() ?? '';
+          final exercises = lesson['exercises']?.toString() ?? '';
+          final materials = (lesson['materials'] as List? ?? const [])
+              .map((item) => item.toString())
+              .join('\n');
+          final videoUrl = lesson['videoUrl']?.toString() ?? '';
 
           final lessonText = [
             if (description.isNotEmpty) description,
             if (content.isNotEmpty) content,
+            if (objectives.isNotEmpty) 'Learning objectives:\n$objectives',
+            if (arabicText.isNotEmpty) 'Arabic text:\n$arabicText',
+            if (translation.isNotEmpty) 'Translation or gloss:\n$translation',
+            if (examples.isNotEmpty) 'Examples:\n$examples',
+            if (exercises.isNotEmpty) 'Practice:\n$exercises',
+            if (materials.isNotEmpty) 'Materials:\n$materials',
+            if (videoUrl.isNotEmpty) 'Video: $videoUrl',
           ].join('\n\n');
 
           return Column(

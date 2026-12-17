@@ -2,14 +2,21 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_brand.dart';
 import '../../theme/app_theme.dart';
-import '../../theme/ornaments.dart';
+import '../../theme/brand_mark.dart';
 import '../auth/auth_screen.dart';
 
 /// Screen 2: welcome with the open Quran, Get Started / Sign In / Guest.
 class WelcomeScreen extends StatelessWidget {
   /// Opens the main app (called after sign-in, sign-up or "guest").
   final VoidCallback onEnterApp;
-  const WelcomeScreen({super.key, required this.onEnterApp});
+  final VoidCallback? onAuthenticated;
+  final VoidCallback? onReadQuran;
+  const WelcomeScreen({
+    super.key,
+    required this.onEnterApp,
+    this.onAuthenticated,
+    this.onReadQuran,
+  });
 
   Future<void> _openAuth(BuildContext context, {required bool register}) async {
     final ok = await Navigator.of(context).push<bool>(
@@ -17,7 +24,7 @@ class WelcomeScreen extends StatelessWidget {
         builder: (_) => AuthScreen(startOnRegister: register),
       ),
     );
-    if (ok == true) onEnterApp();
+    if (ok == true) (onAuthenticated ?? onEnterApp)();
   }
 
   @override
@@ -28,147 +35,130 @@ class WelcomeScreen extends StatelessWidget {
         children: [
           Positioned.fill(
             child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0, -0.2),
-                  radius: 1.0,
-                  colors: [AppColors.emerald, AppColors.emeraldDeep],
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [AppColors.emerald, AppColors.emeraldDark],
                 ),
               ),
             ),
           ),
-          const CornerOrnaments(size: 110),
+          Positioned(
+            top: -90,
+            right: -80,
+            child: Container(
+              width: 260,
+              height: 260,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: AppColors.gold.withValues(alpha: 0.12),
+                  width: 1.5,
+                ),
+              ),
+            ),
+          ),
           SafeArea(
             child: LayoutBuilder(
               builder: (context, c) => SingleChildScrollView(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: c.maxHeight),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const SizedBox(height: 24),
-                        SizedBox(
-                          width: 270,
-                          height: 230,
-                          child: CustomPaint(painter: OpenQuranPainter()),
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Welcome to',
-                          style: TextStyle(
-                            fontFamily: 'serif',
-                            color: Colors.white,
-                            fontSize: 22,
-                          ),
-                        ),
-                        Text(
-                          AppBrand.name,
-                          style: const TextStyle(
-                            fontFamily: 'serif',
-                            color: AppColors.goldSoft,
-                            fontSize: 38,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.5,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          AppBrand.subtitle,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.85),
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(height: 18),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(26, 34, 26, 28),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            for (var i = 0; i < 3; i++)
-                              Container(
-                                width: i == 0 ? 18 : 7,
-                                height: 7,
-                                margin: const EdgeInsets.symmetric(
-                                  horizontal: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: i == 0
-                                      ? AppColors.gold
-                                      : Colors.white.withValues(alpha: 0.35),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 26),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 52,
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.gold,
-                              foregroundColor: AppColors.emeraldDeep,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(26),
+                            const TilawaLogo(
+                              markSize: 128,
+                              onDark: true,
+                              showTagline: true,
+                            ),
+                            const SizedBox(height: 34),
+                            const Text(
+                              'A calmer way to connect with the Quran.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 27,
+                                height: 1.22,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                            onPressed: () => _openAuth(context, register: true),
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  'Get Started',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
+                            const SizedBox(height: 12),
+                            Text(
+                              'Read, listen and study at your own pace — '
+                              'with guided learning when you are ready.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.76),
+                                fontSize: 15,
+                                height: 1.55,
+                              ),
+                            ),
+                            const SizedBox(height: 30),
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.gold,
+                                  foregroundColor: AppColors.emeraldDark,
+                                  minimumSize: const Size.fromHeight(54),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
                                   ),
                                 ),
-                                SizedBox(width: 8),
-                                Icon(Icons.arrow_forward, size: 20),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 52,
-                          child: OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              side: const BorderSide(
-                                color: AppColors.gold,
-                                width: 1.4,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(26),
+                                onPressed: onReadQuran ?? onEnterApp,
+                                icon: const Icon(Icons.auto_stories_outlined),
+                                label: const Text('Read Quran'),
                               ),
                             ),
-                            onPressed: () =>
-                                _openAuth(context, register: false),
-                            child: const Text(
-                              'Sign In',
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  side: BorderSide(
+                                    color: Colors.white.withValues(alpha: 0.4),
+                                  ),
+                                  minimumSize: const Size.fromHeight(54),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                ),
+                                onPressed: () =>
+                                    _openAuth(context, register: true),
+                                icon: const Icon(Icons.arrow_forward_rounded),
+                                label: const Text('Get Started'),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextButton(
+                              onPressed: () =>
+                                  _openAuth(context, register: false),
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.goldSoft,
+                              ),
+                              child: const Text(
+                                'Already have an account? Sign in',
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              AppBrand.tagline,
                               style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
+                                color: Colors.white.withValues(alpha: 0.5),
+                                fontSize: 12,
+                                letterSpacing: 1.4,
                               ),
                             ),
-                          ),
+                          ],
                         ),
-                        const SizedBox(height: 6),
-                        TextButton(
-                          onPressed: onEnterApp,
-                          child: Text(
-                            'Continue as Guest',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.85),
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
+                      ),
                     ),
                   ),
                 ),

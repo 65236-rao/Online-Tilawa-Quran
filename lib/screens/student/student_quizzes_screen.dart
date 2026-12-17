@@ -68,14 +68,24 @@ class _StudentQuizzesScreenState extends State<StudentQuizzesScreen> {
     }
     try {
       final enrollments = await Backend.instance.enrollments.watchMine().first;
-      final ids = {for (final e in enrollments) e['courseId'].toString()};
+      final approved = enrollments.where(
+        (e) =>
+            [
+              'approved',
+              'enrolled',
+              'in_progress',
+              'completed',
+            ].contains(e['status']) ||
+            e['status'] == null,
+      );
+      final ids = {for (final e in approved) e['courseId'].toString()};
       final courses = await Backend.instance.courses.watchPublished().first;
       _courseTitles = {
         for (final c in courses)
           c['id'].toString(): (c['title'] ?? '').toString(),
       };
-      final all = await Backend.instance.quizzes.all();
-      final mine = all.where((q) => ids.contains(q['courseId'])).toList();
+      ids.retainAll(_courseTitles.keys);
+      final mine = await Backend.instance.quizzes.forCourses(ids.toList());
       _attempts = await Backend.instance.quizzes.myAttempts();
       if (!mounted) return;
       setState(() {

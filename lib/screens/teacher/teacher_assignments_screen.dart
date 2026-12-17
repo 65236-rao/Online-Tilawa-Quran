@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../theme/app_brand.dart';
 
 import '../../services/backend/teacher_data.dart';
-import '../../services/backend/backend.dart';
+import 'teacher_assignment_manager_screen.dart';
 
-const Color _green = Color(0xFF174D3A);
-const Color _cream = Color(0xFFFAF7EF);
-const Color _text = Color(0xFF26352D);
-const Color _muted = Color(0xFF78847B);
-const Color _gold = Color(0xFFC99A35);
+const Color _green = Color(0xFF123D32);
+const Color _cream = Color(0xFFF7F3E9);
+const Color _text = Color(0xFF24342E);
+const Color _muted = Color(0xFF78857E);
+const Color _gold = Color(0xFFC5A66B);
 
 class TeacherAssignmentsScreen extends StatefulWidget {
   const TeacherAssignmentsScreen({super.key});
@@ -21,6 +22,8 @@ class TeacherAssignmentsScreen extends StatefulWidget {
 
 class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
   String _selectedFilter = 'All';
+  bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -28,20 +31,27 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
     _loadLive();
   }
 
-  /// Replaces the sample assignments with the teacher's real ones (if any).
   Future<void> _loadLive() async {
-    final rows = await TeacherData.assignments();
-    if (!mounted) return;
-    setState(() => _assignments = rows);
-  }
-
-  /// Saves a Pending/Submitted change for live assignments.
-  void _persistStatus(Map<String, dynamic> a) {
-    final id = a['id'];
-    if (id is! String) return; // sample data
-    Backend.instance.assignments
-        .update(id, {'status': a['status']})
-        .catchError((_) {});
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final rows = await TeacherData.assignments();
+      if (!mounted) return;
+      setState(() {
+        _assignments = rows;
+        _loading = false;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Teacher assignments Firestore load failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = error.toString();
+      });
+    }
   }
 
   List<Map<String, dynamic>> _assignments = [];
@@ -64,31 +74,10 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
         .toList();
   }
 
-  void _toggleStatus(int index) {
-    final assignment = _filteredAssignments[index];
-    final originalIndex = _assignments.indexOf(assignment);
-
-    setState(() {
-      _assignments[originalIndex]['status'] = assignment['status'] == 'Pending'
-          ? 'Submitted'
-          : 'Pending';
-    });
-    _persistStatus(_assignments[originalIndex]);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${assignment['title']} status updated.'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
   void _showAssignmentDetails(Map<String, dynamic> assignment) {
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        final isSubmitted = assignment['status'] == 'Submitted';
-
         return AlertDialog(
           backgroundColor: _cream,
           shape: RoundedRectangleBorder(
@@ -127,12 +116,7 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
               _detailRow(
                 Icons.info_outline_rounded,
                 'Status',
-                assignment['status'] as String,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'This is sample assignment data. Changes are temporary.',
-                style: TextStyle(color: _muted, fontSize: 12),
+                (assignment['status'] ?? 'Not set').toString(),
               ),
             ],
           ),
@@ -140,23 +124,6 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
               child: const Text('Close', style: TextStyle(color: _green)),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-                final index = _assignments.indexOf(assignment);
-                setState(() {
-                  _assignments[index]['status'] = isSubmitted
-                      ? 'Pending'
-                      : 'Submitted';
-                });
-                _persistStatus(_assignments[index]);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _green,
-                foregroundColor: Colors.white,
-              ),
-              child: Text(isSubmitted ? 'Mark Pending' : 'Mark Submitted'),
             ),
           ],
         );
@@ -203,7 +170,11 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
               children: [
                 _buildHeader(),
                 Expanded(
-                  child: SingleChildScrollView(
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _loadError != null
+                      ? _buildLoadError()
+                      : SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -482,7 +453,7 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
   }
 
   Widget _buildAssignmentCard(Map<String, dynamic> assignment) {
-    final isSubmitted = assignment['status'] == 'Submitted';
+    final status = assignment['status']?.toString();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 13),
@@ -533,7 +504,7 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
                 ),
               ),
               const SizedBox(width: 6),
-              _buildStatusBadge(isSubmitted),
+              _buildStatusBadge(status),
             ],
           ),
           const SizedBox(height: 16),
@@ -572,8 +543,11 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: () =>
-                      _toggleStatus(_filteredAssignments.indexOf(assignment)),
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => const TeacherAssignmentManagerScreen(),
+                    ),
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _green,
                     foregroundColor: Colors.white,
@@ -581,11 +555,7 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  child: Text(
-                    isSubmitted ? 'Mark Pending' : 'Mark Submitted',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: const Text('Manage submissions'),
                 ),
               ),
             ],
@@ -595,9 +565,16 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
     );
   }
 
-  Widget _buildStatusBadge(bool isSubmitted) {
-    final color = isSubmitted ? const Color(0xFF347653) : _gold;
-    final background = isSubmitted
+  Widget _buildStatusBadge(String? status) {
+    final isSubmitted = status?.toLowerCase() == 'submitted';
+    final color = status == null
+        ? _muted
+        : isSubmitted
+        ? const Color(0xFF347653)
+        : _gold;
+    final background = status == null
+        ? const Color(0xFFF0EEE4)
+        : isSubmitted
         ? const Color(0xFFE7F3EA)
         : const Color(0xFFFFF3D8);
 
@@ -608,7 +585,7 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        isSubmitted ? 'Submitted' : 'Pending',
+        status ?? 'Not set',
         style: TextStyle(
           color: color,
           fontSize: 10,
@@ -675,7 +652,7 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
           SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Demo mode: assignment statuses are stored only while this screen remains active. No database or server is connected.',
+              'Assignment information is loaded from Firestore. Use Assignments & Grading to manage student submissions and grades.',
               style: TextStyle(color: _text, fontSize: 12, height: 1.5),
             ),
           ),
@@ -683,4 +660,27 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
       ),
     );
   }
+
+  Widget _buildLoadError() => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.cloud_off_outlined, color: _muted, size: 42),
+          const SizedBox(height: 12),
+          Text(
+            'Could not load assignments.\n$_loadError',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _loadLive,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Try again'),
+          ),
+        ],
+      ),
+    ),
+  );
 }

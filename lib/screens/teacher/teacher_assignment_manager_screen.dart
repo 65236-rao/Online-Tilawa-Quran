@@ -287,15 +287,7 @@ class _SubmissionsScreenState extends State<_SubmissionsScreen> {
       final rows = await Backend.instance.assignments.submissions(_id);
       for (final r in rows) {
         final sid = r['id'].toString();
-        try {
-          final u = await Backend.instance.users.get(sid);
-          final n = (u?['name'] ?? '').toString().trim();
-          _names[sid] = n.isNotEmpty
-              ? n
-              : (u?['email'] ?? 'Student').toString();
-        } catch (_) {
-          _names[sid] = 'Student';
-        }
+        _names[sid] = (r['studentName'] ?? 'Student').toString();
       }
       if (!mounted) return;
       setState(() {

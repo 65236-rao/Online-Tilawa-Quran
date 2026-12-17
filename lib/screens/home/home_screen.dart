@@ -7,6 +7,7 @@ import '../../services/quran_repository.dart';
 import '../../services/user_state_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/ornaments.dart';
+import '../../theme/brand_mark.dart';
 import '../about/quran_sources_screen.dart';
 import '../quran/bookmarks_screen.dart';
 import '../quran/surah_reader_screen.dart';
@@ -86,80 +87,95 @@ class HomeScreen extends StatelessWidget {
         child: ListenableBuilder(
           listenable: state,
           builder: (context, _) {
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-              children: [
-                _header(context),
-                const SizedBox(height: 18),
-                _ContinueReadingCard(
-                  onResume: (s, v) => _openSurah(context, s, v),
-                ),
-                const SizedBox(height: 24),
-                const Text(
-                  'Quick Access',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1120),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                   children: [
-                    _QuickTile(
-                      icon: Icons.menu_book_rounded,
-                      label: 'Quran',
-                      onTap: onOpenQuranTab,
+                    _header(context),
+                    const SizedBox(height: 18),
+                    _ContinueReadingCard(
+                      onResume: (s, v) => _openSurah(context, s, v),
                     ),
-                    _QuickTile(
-                      icon: Icons.bookmark_rounded,
-                      label: 'Bookmarks',
-                      onTap: () => _push(context, const BookmarksScreen()),
+                    const SizedBox(height: 14),
+                    _DailyAyahCard(onOpen: (s, v) => _openSurah(context, s, v)),
+                    const SizedBox(height: 24),
+                    const Text(
+                      'Quick Access',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
                     ),
-                    _QuickTile(
-                      icon: Icons.insights_rounded,
-                      label: 'Progress',
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        _QuickTile(
+                          icon: Icons.menu_book_rounded,
+                          label: 'Quran',
+                          onTap: onOpenQuranTab,
+                        ),
+                        _QuickTile(
+                          icon: Icons.bookmark_rounded,
+                          label: 'Bookmarks',
+                          onTap: () => _push(context, const BookmarksScreen()),
+                        ),
+                        _QuickTile(
+                          icon: Icons.insights_rounded,
+                          label: 'Progress',
+                          onTap: () =>
+                              _push(context, const StudentMyCoursesScreen()),
+                        ),
+                        _QuickTile(
+                          icon: Icons.school_rounded,
+                          label: 'Courses',
+                          onTap: onOpenCoursesTab,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 22),
+                    _dailyGoal(state),
+                    if (state.readToday > 0) ...[
+                      const SizedBox(height: 12),
+                      _TodayActivityCard(
+                        ayahsRead: state.readToday,
+                        lastSurah: state.lastSurah,
+                      ),
+                    ],
+                    const SizedBox(height: 24),
+                    const Text(
+                      'Learning',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _HomeTile(
+                      icon: Icons.assignment_outlined,
+                      title: 'My assignments',
+                      subtitle: 'See homework, submit work and view grades',
                       onTap: () =>
-                          _push(context, const StudentMyCoursesScreen()),
+                          _push(context, const StudentAssignmentsScreen()),
                     ),
-                    _QuickTile(
-                      icon: Icons.school_rounded,
-                      label: 'Courses',
-                      onTap: onOpenCoursesTab,
+                    _HomeTile(
+                      icon: Icons.quiz_outlined,
+                      title: 'Quizzes',
+                      subtitle: 'Test yourself on your courses',
+                      onTap: () => _push(context, const StudentQuizzesScreen()),
+                    ),
+                    _HomeTile(
+                      icon: Icons.info_outline,
+                      title: 'Sources and licenses',
+                      subtitle: 'Where Quran text and translations come from',
+                      onTap: () => _push(context, const QuranSourcesScreen()),
                     ),
                   ],
                 ),
-                const SizedBox(height: 22),
-                _dailyGoal(state),
-                const SizedBox(height: 24),
-                const Text(
-                  'Learning',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                _HomeTile(
-                  icon: Icons.assignment_outlined,
-                  title: 'My assignments',
-                  subtitle: 'See homework, submit work and view grades',
-                  onTap: () => _push(context, const StudentAssignmentsScreen()),
-                ),
-                _HomeTile(
-                  icon: Icons.quiz_outlined,
-                  title: 'Quizzes',
-                  subtitle: 'Test yourself on your courses',
-                  onTap: () => _push(context, const StudentQuizzesScreen()),
-                ),
-                _HomeTile(
-                  icon: Icons.info_outline,
-                  title: 'Sources and licenses',
-                  subtitle: 'Where the Quran text and translations come from',
-                  onTap: () => _push(context, const QuranSourcesScreen()),
-                ),
-              ],
+              ),
             );
           },
         ),
@@ -174,17 +190,19 @@ class HomeScreen extends StatelessWidget {
         final name = snap.data?.displayName?.trim() ?? '';
         return Row(
           children: [
+            const TilawaBrandMark(size: 42),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Assalamu Alaikum,',
+                    'Assalamu Alaikum',
                     style: TextStyle(color: AppColors.muted, fontSize: 14),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    name.isEmpty ? 'Welcome 👋' : '$name 👋',
+                    name.isEmpty ? 'Welcome' : name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -273,6 +291,180 @@ class HomeScreen extends StatelessWidget {
             Icons.emoji_events_rounded,
             size: 52,
             color: value >= 1 ? AppColors.gold : AppColors.goldSoft,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DailyAyahCard extends StatelessWidget {
+  final void Function(int surah, int verse) onOpen;
+
+  const _DailyAyahCard({required this.onOpen});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Surah>>(
+      future: QuranRepository.instance.load(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done ||
+            snapshot.data == null ||
+            snapshot.data!.isEmpty) {
+          return const SizedBox.shrink();
+        }
+
+        final surahs = snapshot.data!;
+        final totalVerses = surahs.fold<int>(
+          0,
+          (total, surah) => total + surah.verses.length,
+        );
+        if (totalVerses == 0) return const SizedBox.shrink();
+
+        final dayNumber = DateUtils.dateOnly(DateTime.now())
+            .difference(DateTime(2024))
+            .inDays;
+        var verseIndex = dayNumber % totalVerses;
+        var surahIndex = 0;
+        while (verseIndex >= surahs[surahIndex].verses.length) {
+          verseIndex -= surahs[surahIndex].verses.length;
+          surahIndex++;
+        }
+
+        final surah = surahs[surahIndex];
+        final verse = surah.verses[verseIndex];
+        return Material(
+          color: AppColors.ivoryLight,
+          borderRadius: BorderRadius.circular(20),
+          child: InkWell(
+            onTap: () => onOpen(surah.number, verse.number),
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: AppColors.paleYellow,
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: const Icon(
+                          Icons.auto_awesome_outlined,
+                          size: 19,
+                          color: AppColors.emerald,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'AYAH FOR TODAY',
+                          style: TextStyle(
+                            color: AppColors.emerald,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${surah.number}:${verse.number}',
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    verse.arabic,
+                    textDirection: TextDirection.rtl,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      fontFamily: 'AmiriQuran',
+                      color: AppColors.ink,
+                      fontSize: 28,
+                      height: 1.8,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    verse.english,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.ink,
+                      fontSize: 14,
+                      height: 1.55,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${surah.transliteration} • ${surah.englishMeaning}',
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        Icons.arrow_forward_rounded,
+                        color: AppColors.emerald,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TodayActivityCard extends StatelessWidget {
+  final int ayahsRead;
+  final int? lastSurah;
+
+  const _TodayActivityCard({required this.ayahsRead, required this.lastSurah});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppColors.paleYellow.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.auto_stories_outlined, color: AppColors.emerald),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '$ayahsRead ayahs read today${lastSurah == null ? '' : ' • Last opened Surah $lastSurah'}',
+              style: const TextStyle(
+                color: AppColors.ink,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),

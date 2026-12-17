@@ -17,14 +17,6 @@ class AccountScreen extends StatefulWidget {
 }
 
 class _AccountScreenState extends State<AccountScreen> {
-  late Future<String?> _roleFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _roleFuture = ApiAuthService.instance.getCurrentRole();
-  }
-
   Future<void> _openAuth(bool register) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -33,10 +25,6 @@ class _AccountScreenState extends State<AccountScreen> {
     );
 
     if (mounted) {
-      setState(() {
-        _roleFuture = ApiAuthService.instance.getCurrentRole();
-      });
-
       widget.onRoleChanged?.call();
     }
   }
@@ -48,12 +36,9 @@ class _AccountScreenState extends State<AccountScreen> {
 
     try {
       await AuthService.instance.signOut();
+      await ApiAuthService.instance.logout();
 
       if (!mounted) return;
-
-      setState(() {
-        _roleFuture = ApiAuthService.instance.getCurrentRole();
-      });
 
       widget.onRoleChanged?.call();
 
@@ -105,78 +90,11 @@ class _AccountScreenState extends State<AccountScreen> {
           );
         }
 
-        return FutureBuilder<String?>(
-          future: _roleFuture,
-          builder: (context, roleSnapshot) {
-            if (roleSnapshot.connectionState == ConnectionState.waiting) {
-              return const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
-              );
-            }
-
-            final role = roleSnapshot.data;
-
-            if (role != null && role.isNotEmpty) {
-              return _MySqlSignedInView(role: role, onSignOut: _signOut);
-            }
-
-            return _SignedOutView(
-              onSignIn: () => _openAuth(false),
-              onRegister: () => _openAuth(true),
-            );
-          },
+        return _SignedOutView(
+          onSignIn: () => _openAuth(false),
+          onRegister: () => _openAuth(true),
         );
       },
-    );
-  }
-}
-
-class _MySqlSignedInView extends StatelessWidget {
-  final String role;
-  final VoidCallback onSignOut;
-
-  const _MySqlSignedInView({required this.role, required this.onSignOut});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Profile',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          CircleAvatar(
-            radius: 44,
-            backgroundColor: scheme.primaryContainer,
-            child: Icon(Icons.account_circle, size: 60, color: scheme.primary),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Welcome to Tilawa',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Account type: ${role.toUpperCase()}',
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.logout),
-              title: const Text('Sign out'),
-              onTap: onSignOut,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

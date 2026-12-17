@@ -81,10 +81,8 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
       );
       final lines = <String>[];
       for (final r in rows) {
-        final u = await Backend.instance.users.get(r['studentId'].toString());
-        final name = (u?['name'] ?? '').toString().trim();
         lines.add(
-          '${name.isEmpty ? (u?['email'] ?? 'Student') : name}: '
+          '${(r['studentName'] ?? 'Student').toString()}: '
           '${r['score']}/${r['total']}  (${r['attempts'] ?? 1} tries)',
         );
       }

@@ -4,21 +4,134 @@ service cloud.firestore {
 
     function signedIn() { return request.auth != null; }
     function uid() { return request.auth.uid; }
-    function myRole() {
-      return get(/databases/$(database)/documents/users/$(uid())).data.role;
+    function myProfile() {
+      return get(/databases/$(database)/documents/users/$(uid())).data;
     }
-    function isTeacher() { return signedIn() && myRole() in ['teacher', 'admin']; }
-    function isAdmin() { return signedIn() && myRole() == 'admin'; }
+    function isActiveTeacher() {
+      return signedIn()
+        && myProfile().status == 'active'
+        && myProfile().role == 'teacher';
+    }
+    function isTeacherAccount() {
+      return signedIn() && myProfile().role == 'teacher';
+    }
+    function isActiveStudent() {
+      return signedIn()
+        && myProfile().status == 'active'
+        && myProfile().role == 'student';
+    }
+    function isAdmin() {
+      return signedIn()
+        && myProfile().status == 'active'
+        && myProfile().role == 'admin';
+    }
+    function activeTeacher(userId) {
+      return get(/databases/$(database)/documents/users/$(userId)).data.role == 'teacher'
+        && get(/databases/$(database)/documents/users/$(userId)).data.status == 'active';
+    }
+    function validCourse() {
+      return request.resource.data.keys().hasAll([
+          'title', 'description', 'imageUrl', 'category', 'published',
+          'order', 'createdAt', 'updatedAt', 'teacherId'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.description is string
+        && request.resource.data.imageUrl is string
+        && request.resource.data.category is string
+        && request.resource.data.published is bool
+        && request.resource.data.order is int
+        && (request.resource.data.teacherId == null
+            || (request.resource.data.teacherId is string
+                && activeTeacher(request.resource.data.teacherId)));
+    }
+    function validLesson() {
+      return request.resource.data.keys().hasAll([
+          'title', 'content', 'order', 'published', 'createdAt',
+          'updatedAt', 'teacherId', 'reviewStatus'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.content is string
+        && request.resource.data.order is int
+        && request.resource.data.published is bool
+        && request.resource.data.reviewStatus in [
+          'draft', 'pending', 'approved', 'rejected', 'published'
+        ]
+        && (!request.resource.data.published
+            || request.resource.data.reviewStatus == 'published')
+        && (request.resource.data.teacherId == null
+            || request.resource.data.teacherId is string);
+    }
+    function assignedTeacher(courseId) {
+      let course = get(/databases/$(database)/documents/courses/$(courseId)).data;
+      return isActiveTeacher()
+        && course.teacherId == uid()
+        && course.deleting != true;
+    }
+    function courseIsPublished(courseId) {
+      return get(/databases/$(database)/documents/courses/$(courseId)).data.published == true;
+    }
+    function hasApprovedEnrollment(courseId, studentId) {
+      let enrollmentPath =
+        /databases/$(database)/documents/enrollments/$(courseId + '_' + studentId);
+      return signedIn()
+        && exists(enrollmentPath)
+        && (get(enrollmentPath).data.status in [
+              'approved', 'enrolled', 'in_progress', 'completed'
+            ]
+            || !('status' in get(enrollmentPath).data));
+    }
+    function canReadCourseData(courseId) {
+      return isAdmin()
+        || assignedTeacher(courseId)
+        || (isActiveStudent()
+            && courseIsPublished(courseId)
+            && hasApprovedEnrollment(courseId, uid()));
+    }
+    function validProgress(data) {
+      return (!('progress' in data)
+              || (data.progress is number
+                  && data.progress >= 0
+                  && data.progress <= 1))
+        && (!('lessonsCompleted' in data)
+            || (data.lessonsCompleted is int && data.lessonsCompleted >= 0))
+        && (!('totalLessons' in data)
+            || (data.totalLessons is int
+                && data.totalLessons >= 0
+                && (!('lessonsCompleted' in data)
+                    || data.lessonsCompleted <= data.totalLessons)))
+        && (!('completedLessons' in data)
+            || data.completedLessons is list)
+        && (!('lastLessonId' in data)
+            || data.lastLessonId == null
+            || data.lastLessonId is string);
+    }
+    function validStudentProgress(data) {
+      return validProgress(data)
+        && (!('completedLessons' in data)
+            || ('lessonsCompleted' in data
+                && data.lessonsCompleted == data.completedLessons.size()));
+    }
+    function validStudentName(data) {
+      return data.studentName is string
+        && data.studentName == myProfile().name;
+    }
 
     // ---- Users ----
     match /users/{userId} {
-      allow read: if signedIn() && (uid() == userId || isTeacher());
-      // New users can only create themselves as 'student'
+      allow read: if signedIn() && (uid() == userId || isAdmin());
+      // New Firebase accounts may only create a pending student or teacher profile.
       allow create: if signedIn() && uid() == userId
-                    && request.resource.data.role == 'student';
-      // Users can edit their profile but never their own role
+                    && request.resource.data.role in ['student', 'teacher']
+                    && request.resource.data.status == 'pending';
+      // Users can edit personal details but never their own role or approval status.
       allow update: if signedIn() && ((uid() == userId
-                    && request.resource.data.role == resource.data.role) || isAdmin());
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys().hasOnly([
+                           'name', 'phone', 'email', 'contactEmail',
+                           'qualification', 'experience', 'bio'
+                         ])
+                    && request.resource.data.role == resource.data.role
+                    && request.resource.data.status == resource.data.status) || isAdmin());
       allow delete: if signedIn() && (uid() == userId || isAdmin());
 
       // Synced bookmarks / last-read / settings
@@ -29,79 +142,301 @@ service cloud.firestore {
 
     // ---- Courses ----
     match /courses/{courseId} {
-      allow read: if resource.data.published == true || isTeacher();
-      allow create: if isTeacher() && request.resource.data.teacherId == uid();
-      allow update: if isAdmin() ||
-                    (isTeacher() && resource.data.teacherId == uid())
-                    // Enroll / leave may only add or remove one student
-                    || (signedIn()
-                        && request.resource.data.diff(resource.data)
-                             .affectedKeys().hasOnly(['studentCount'])
-                        && (request.resource.data.studentCount ==
-                              resource.data.studentCount + 1
-                            || request.resource.data.studentCount ==
-                              resource.data.studentCount - 1));
-      allow delete: if isAdmin() ||
-                    (isTeacher() && resource.data.teacherId == uid());
+      allow read: if isAdmin()
+        || (isTeacherAccount()
+            ? isActiveTeacher() && resource.data.teacherId == uid()
+            : isActiveStudent() && resource.data.published == true);
+      allow create: if isAdmin() && validCourse();
+      allow update: if isAdmin()
+        && resource.data.deleting != true
+        && (validCourse()
+            || (request.resource.data.deleting == true
+                && request.resource.data.diff(resource.data).affectedKeys()
+                    .hasOnly(['deleting', 'updatedAt'])));
+      allow delete: if isAdmin();
 
       match /lessons/{lessonId} {
-        allow read: if true;
-        allow write: if isTeacher() &&
-          get(/databases/$(database)/documents/courses/$(courseId)).data.teacherId == uid()
-          || isAdmin();
+        allow read: if isAdmin()
+          || assignedTeacher(courseId)
+          || (isActiveStudent()
+              && get(/databases/$(database)/documents/courses/$(courseId)).data.published == true
+              && resource.data.published == true
+              && hasApprovedEnrollment(courseId, uid()));
+        allow create: if isAdmin()
+          ? get(/databases/$(database)/documents/courses/$(courseId)).data.deleting != true
+            && validLesson()
+          : assignedTeacher(courseId)
+            && validLesson()
+            && request.resource.data.teacherId == uid()
+            && request.resource.data.published == false
+            && request.resource.data.reviewStatus == 'draft';
+        allow update: if isAdmin()
+          ? get(/databases/$(database)/documents/courses/$(courseId)).data.deleting != true
+            && validLesson()
+          : assignedTeacher(courseId)
+            && resource.data.teacherId == uid()
+            && validLesson()
+            && request.resource.data.teacherId == uid()
+            && request.resource.data.published == false
+            && resource.data.reviewStatus in ['draft', 'rejected']
+            && request.resource.data.reviewStatus in ['draft', 'pending']
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly([
+                  'title', 'description', 'content', 'learningObjectives',
+                  'arabicText', 'translation', 'examples', 'exercises',
+                  'materials', 'videoUrl', 'order', 'reviewStatus', 'updatedAt'
+                ]);
+        allow delete: if isAdmin()
+          || (assignedTeacher(courseId)
+              && resource.data.teacherId == uid()
+              && resource.data.reviewStatus in ['draft', 'rejected']
+              && resource.data.published == false);
       }
+    }
+
+    // ---- Public introductory lessons ----
+    match /publicLessons/{lessonId} {
+      allow read: if resource.data.published == true;
+      allow create, update, delete: if isAdmin();
     }
 
     // ---- Enrollments (doc id: courseId_studentId) ----
     match /enrollments/{id} {
-      allow read: if signedIn() && (resource == null || resource.data.studentId == uid() || isTeacher());
-      allow create: if signedIn() && request.resource.data.studentId == uid()
+      allow read: if signedIn()
+        && (resource.data.studentId == uid()
+            || isAdmin()
+            || (isActiveTeacher()
+                && assignedTeacher(resource.data.courseId)));
+      allow create: if isActiveStudent()
+                    && request.resource.data.status == 'pending'
+                    && get(/databases/$(database)/documents/courses/$(request.resource.data.courseId)).data.published == true
+                    && request.resource.data.studentId == uid()
+                    && validStudentName(request.resource.data)
                     && id == request.resource.data.courseId + '_' + uid();
-      allow update: if isTeacher() || (signedIn() && resource.data.studentId == uid());
+      allow update: if (isAdmin()
+          && resource.data.status == 'pending'
+          && request.resource.data.status in ['approved', 'rejected']
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'reviewedBy', 'reviewedAt']))
+          || (isActiveStudent()
+              && resource.data.studentId == uid()
+              && (resource.data.status in [
+                    'approved', 'enrolled', 'in_progress', 'completed'
+                  ]
+                  || !('status' in resource.data))
+              && (!('status' in request.resource.data)
+                  || request.resource.data.status == resource.data.status)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly([
+                    'progress', 'lessonsCompleted', 'totalLessons',
+                    'completedLessons',
+                    'lastLessonId', 'updatedAt'
+                  ])
+              && validStudentProgress(request.resource.data))
+          || (isActiveTeacher()
+              && assignedTeacher(resource.data.courseId)
+              && (resource.data.status in [
+                    'approved', 'enrolled', 'in_progress', 'completed'
+                  ]
+                  || !('status' in resource.data))
+              && id == resource.data.courseId + '_' + resource.data.studentId
+              && request.resource.data.courseId == resource.data.courseId
+              && request.resource.data.studentId == resource.data.studentId
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly([
+                    'progress', 'lessonsCompleted', 'totalLessons', 'updatedAt'
+                  ])
+              && validProgress(request.resource.data));
       allow delete: if signedIn() && (resource.data.studentId == uid() || isAdmin());
     }
 
     // ---- Assignments ----
     match /assignments/{id} {
-      allow read: if signedIn();
-      allow create: if isTeacher() && request.resource.data.teacherId == uid();
-      allow update, delete: if isAdmin() ||
-                    (isTeacher() && resource.data.teacherId == uid());
+      allow read: if canReadCourseData(resource.data.courseId);
+      allow create: if isAdmin()
+        || (isActiveTeacher()
+            && request.resource.data.courseId is string
+            && assignedTeacher(request.resource.data.courseId)
+            && request.resource.data.teacherId == uid());
+      allow update: if isAdmin()
+        || (isActiveTeacher()
+            && assignedTeacher(resource.data.courseId)
+            && request.resource.data.courseId == resource.data.courseId
+            && request.resource.data.teacherId == resource.data.teacherId);
+      allow delete: if isAdmin()
+        || (isActiveTeacher() && assignedTeacher(resource.data.courseId));
 
       match /submissions/{studentId} {
-        allow read: if signedIn() && (uid() == studentId || isTeacher());
-        // Students submit work but can never set their own grade/feedback.
-        allow create: if signedIn() && uid() == studentId
+        allow read: if isAdmin()
+          || (isActiveTeacher()
+              && exists(/databases/$(database)/documents/assignments/$(id))
+              && assignedTeacher(
+                get(/databases/$(database)/documents/assignments/$(id)).data.courseId
+              ))
+          || (isActiveStudent()
+              && uid() == studentId
+              && exists(/databases/$(database)/documents/assignments/$(id))
+              && courseIsPublished(
+                get(/databases/$(database)/documents/assignments/$(id)).data.courseId
+              )
+              && hasApprovedEnrollment(
+                get(/databases/$(database)/documents/assignments/$(id)).data.courseId,
+                uid()
+              ));
+        allow create: if isActiveStudent()
+                      && uid() == studentId
+                      && exists(/databases/$(database)/documents/assignments/$(id))
+                      && courseIsPublished(
+                        get(/databases/$(database)/documents/assignments/$(id)).data.courseId
+                      )
+                      && hasApprovedEnrollment(
+                        get(/databases/$(database)/documents/assignments/$(id)).data.courseId,
+                        uid()
+                      )
+                      && validStudentName(request.resource.data)
+                      && request.resource.data.studentId == uid()
                       && !('grade' in request.resource.data)
                       && !('feedback' in request.resource.data);
-        allow update: if isTeacher() || (signedIn() && uid() == studentId
-                      && !request.resource.data.diff(resource.data)
-                           .affectedKeys().hasAny(['grade', 'feedback']));
-        allow delete: if isTeacher();
+        allow update: if isAdmin()
+          || (isActiveTeacher()
+              && exists(/databases/$(database)/documents/assignments/$(id))
+              && assignedTeacher(
+                get(/databases/$(database)/documents/assignments/$(id)).data.courseId
+              )
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['grade', 'feedback']))
+          || (isActiveStudent()
+              && uid() == studentId
+              && exists(/databases/$(database)/documents/assignments/$(id))
+              && courseIsPublished(
+                get(/databases/$(database)/documents/assignments/$(id)).data.courseId
+              )
+              && hasApprovedEnrollment(
+                get(/databases/$(database)/documents/assignments/$(id)).data.courseId,
+                uid()
+              )
+              && request.resource.data.studentId == resource.data.studentId
+              && validStudentName(request.resource.data)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly([
+                    'studentName', 'text', 'fileUrl', 'submittedAt'
+                  ]));
+        allow delete: if isAdmin()
+          || (isActiveTeacher()
+              && exists(/databases/$(database)/documents/assignments/$(id))
+              && assignedTeacher(
+                get(/databases/$(database)/documents/assignments/$(id)).data.courseId
+              ));
       }
     }
 
     // ---- Attendance (doc id: courseId_yyyyMMdd) ----
     match /attendance/{id} {
-      allow read: if isTeacher();
-      allow write: if isTeacher();
+      allow read: if isAdmin()
+        || (isActiveTeacher() && assignedTeacher(resource.data.courseId));
+      allow create: if isAdmin()
+        || (isActiveTeacher()
+            && request.resource.data.courseId is string
+            && assignedTeacher(request.resource.data.courseId)
+            && request.resource.data.teacherId == uid());
+      allow update: if isAdmin()
+        || (isActiveTeacher()
+            && assignedTeacher(resource.data.courseId)
+            && request.resource.data.courseId == resource.data.courseId
+            && request.resource.data.teacherId == uid());
+      allow delete: if isAdmin()
+        || (isActiveTeacher() && assignedTeacher(resource.data.courseId));
     }
 
     // ---- Quizzes ----
     match /quizzes/{id} {
-      allow read: if signedIn();
-      allow create: if isTeacher() && request.resource.data.teacherId == uid();
-      allow update, delete: if isAdmin() ||
-                    (isTeacher() && resource.data.teacherId == uid());
+      allow read: if canReadCourseData(resource.data.courseId);
+      allow create: if isAdmin()
+        || (isActiveTeacher()
+            && request.resource.data.courseId is string
+            && assignedTeacher(request.resource.data.courseId)
+            && request.resource.data.teacherId == uid());
+      allow update: if isAdmin()
+        || (isActiveTeacher()
+            && assignedTeacher(resource.data.courseId)
+            && request.resource.data.courseId == resource.data.courseId
+            && request.resource.data.teacherId == resource.data.teacherId);
+      allow delete: if isAdmin()
+        || (isActiveTeacher() && assignedTeacher(resource.data.courseId));
     }
 
     // ---- Quiz attempts (doc id: quizId_studentId) ----
     match /quizAttempts/{id} {
-      allow read: if signedIn() && (resource == null || resource.data.studentId == uid() || isTeacher());
-      allow create, update: if signedIn()
-                    && request.resource.data.studentId == uid()
-                    && id == request.resource.data.quizId + '_' + uid();
-      allow delete: if signedIn() && (resource.data.studentId == uid() || isAdmin());
+      allow read: if isAdmin()
+        || (isActiveTeacher()
+            && exists(
+              /databases/$(database)/documents/quizzes/$(resource.data.quizId)
+            )
+            && assignedTeacher(
+              get(
+                /databases/$(database)/documents/quizzes/$(resource.data.quizId)
+              ).data.courseId
+            ))
+        || (isActiveStudent() && resource.data.studentId == uid());
+      allow create: if isActiveStudent()
+        && request.resource.data.studentId == uid()
+        && request.resource.data.quizId is string
+        && id == request.resource.data.quizId + '_' + uid()
+        && validStudentName(request.resource.data)
+        && exists(
+          /databases/$(database)/documents/quizzes/$(request.resource.data.quizId)
+        )
+        && courseIsPublished(
+          get(
+            /databases/$(database)/documents/quizzes/$(request.resource.data.quizId)
+          ).data.courseId
+        )
+        && hasApprovedEnrollment(
+          get(
+            /databases/$(database)/documents/quizzes/$(request.resource.data.quizId)
+          ).data.courseId,
+          uid()
+        );
+      allow update: if isActiveStudent()
+        && resource.data.studentId == uid()
+        && request.resource.data.studentId == uid()
+        && request.resource.data.quizId == resource.data.quizId
+        && validStudentName(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly([
+              'studentName', 'score', 'total', 'lastScore', 'attempts', 'takenAt'
+            ])
+        && exists(
+          /databases/$(database)/documents/quizzes/$(resource.data.quizId)
+        )
+        && courseIsPublished(
+          get(
+            /databases/$(database)/documents/quizzes/$(resource.data.quizId)
+          ).data.courseId
+        )
+        && hasApprovedEnrollment(
+          get(
+            /databases/$(database)/documents/quizzes/$(resource.data.quizId)
+          ).data.courseId,
+          uid()
+        );
+      allow delete: if isAdmin()
+        || (isActiveStudent() && resource.data.studentId == uid());
+    }
+
+    // ---- Course requests ----
+    match /courseRequests/{id} {
+      allow read: if isAdmin()
+        || (isActiveTeacher() && resource.data.teacherId == uid());
+      allow create: if isActiveTeacher()
+        && request.resource.data.teacherId == uid()
+        && request.resource.data.status == 'pending';
+      allow update: if isAdmin()
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'reviewedBy', 'reviewedAt', 'courseId']);
+      allow delete: if isAdmin();
     }
 
     // everything else denied

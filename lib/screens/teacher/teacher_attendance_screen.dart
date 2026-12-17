@@ -5,10 +5,10 @@ import '../../theme/app_brand.dart';
 import '../../services/backend/backend.dart';
 import '../../services/backend/course_mapper.dart';
 
-const Color _green = Color(0xFF174D3A);
-const Color _cream = Color(0xFFFAF7EF);
-const Color _text = Color(0xFF26352D);
-const Color _muted = Color(0xFF78847B);
+const Color _green = Color(0xFF123D32);
+const Color _cream = Color(0xFFF7F3E9);
+const Color _text = Color(0xFF24342E);
+const Color _muted = Color(0xFF78857E);
 
 class TeacherAttendanceScreen extends StatefulWidget {
   const TeacherAttendanceScreen({super.key});
@@ -60,8 +60,10 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
       final roster = <Map<String, String>>[];
       for (final e in enrolled) {
         final sid = e['studentId'] as String;
-        final u = await Backend.instance.users.get(sid);
-        roster.add({'name': (u?['name'] ?? 'Student').toString(), 'id': sid});
+        roster.add({
+          'name': (e['studentName'] ?? 'Student').toString(),
+          'id': sid,
+        });
       }
       final saved = await Backend.instance.attendance.load(id, _selectedDate);
       if (!mounted) return;

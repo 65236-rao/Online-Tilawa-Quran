@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 112">
+  <g transform="translate(8 6) scale(1)">
+    <path d="M50 8C68 15 79 25 79 42v37H21V42C21 25 32 15 50 8Z" fill="none" stroke="#123D32" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M50 43c-7-5-15-9-21-8v27c8-2 15 2 21 8 6-6 13-10 21-8V35c-6-1-14 3-21 8Z" fill="none" stroke="#C5A66B" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M50 43v27M35 42l9 4m21-4-9 4" fill="none" stroke="#123D32" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="50" cy="25" r="3" fill="#C5A66B"/>
+  </g>
+  <text x="112" y="58" fill="#123D32" font-family="Arial,sans-serif" font-size="38" font-weight="700" letter-spacing="3">TILAWA</text>
+  <text x="114" y="84" fill="#78857E" font-family="Arial,sans-serif" font-size="15" letter-spacing="1">READ • LEARN • GROW</text>
+</svg>

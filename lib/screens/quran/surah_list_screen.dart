@@ -12,7 +12,10 @@ import 'verse_search_screen.dart';
 
 /// "Quran" tab: all 114 surahs with a quick filter.
 class SurahListScreen extends StatefulWidget {
-  const SurahListScreen({super.key});
+  final bool showSignIn;
+  final VoidCallback? onSignIn;
+
+  const SurahListScreen({super.key, this.showSignIn = false, this.onSignIn});
 
   @override
   State<SurahListScreen> createState() => _SurahListScreenState();
@@ -54,11 +57,15 @@ class _SurahListScreenState extends State<SurahListScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'The Holy Quran',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
+        title: const Text('The Holy Quran'),
+        elevation: 0,
         actions: [
+          if (widget.showSignIn)
+            IconButton(
+              tooltip: 'Sign in to your Tilawa account',
+              icon: const Icon(Icons.person_outline_rounded),
+              onPressed: widget.onSignIn,
+            ),
           IconButton(
             tooltip: 'Search verses',
             icon: const Icon(Icons.search),
@@ -116,6 +123,54 @@ class _SurahListScreenState extends State<SurahListScreen> {
           final surahs = snapshot.data!.where(_matches).toList();
           return Column(
             children: [
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 14,
+                ),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [AppColors.emeraldDeep, AppColors.secondaryGreen],
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '114 SURAHS',
+                            style: TextStyle(
+                              color: AppColors.gold,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'Read • Reflect • Remember',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.auto_stories_rounded,
+                      color: AppColors.gold,
+                      size: 38,
+                    ),
+                  ],
+                ),
+              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 child: TextField(

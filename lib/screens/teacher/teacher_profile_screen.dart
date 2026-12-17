@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../theme/app_brand.dart';
 
@@ -7,11 +8,11 @@ import '../../services/backend/backend.dart';
 import '../../services/backend/course_mapper.dart';
 import '../../services/backend/teacher_data.dart';
 
-const Color _green = Color(0xFF174D3A);
-const Color _cream = Color(0xFFFAF7EF);
-const Color _gold = Color(0xFFC99A35);
-const Color _text = Color(0xFF26352D);
-const Color _muted = Color(0xFF78847B);
+const Color _green = Color(0xFF123D32);
+const Color _cream = Color(0xFFF7F3E9);
+const Color _gold = Color(0xFFC5A66B);
+const Color _text = Color(0xFF24342E);
+const Color _muted = Color(0xFF78857E);
 
 class TeacherProfileScreen extends StatefulWidget {
   const TeacherProfileScreen({super.key});
@@ -30,6 +31,9 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
   List<String> _subjects = [];
   int _studentCount = 0;
   int _courseCount = 0;
+  bool _loading = true;
+  bool _saving = false;
+  String? _loadError;
 
   @override
   void initState() {
@@ -39,50 +43,49 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
 
   /// Loads the profile saved in Firestore (users/{uid}) plus live counts.
   Future<void> _load() async {
-    final authUser = AuthService.instance.currentUser;
-    if (authUser == null || !backendReady) return;
-    Map<String, dynamic>? doc;
     try {
-      doc = await Backend.instance.users.get(authUser.uid);
-    } catch (_) {}
-    final o = await TeacherData.overview();
-    if (!mounted) return;
-    String f(String k) => (doc?[k] ?? '').toString();
-    setState(() {
-      _name = f('name').isNotEmpty ? f('name') : (authUser.displayName ?? '');
-      _email = f('contactEmail').isNotEmpty
-          ? f('contactEmail')
-          : (authUser.email ?? '');
-      _phone = f('phone');
-      _qualification = f('qualification');
-      _experience = f('experience');
-      _bio = f('bio');
-      _subjects = (o['subjects'] as List).cast<String>();
-      _studentCount = o['students'] as int;
-      _courseCount = o['courses'] as int;
-    });
-  }
-
-  Future<void> _saveProfile() async {
-    if (!backendReady || Backend.instance.uid == null) return;
-    try {
-      await Backend.instance.users.updateProfile({
-        'name': _name,
-        'contactEmail': _email,
-        'phone': _phone,
-        'qualification': _qualification,
-        'experience': _experience,
-        'bio': _bio,
+      setState(() {
+        _loading = true;
+        _loadError = null;
       });
-    } catch (_) {
+      final authUser = AuthService.instance.currentUser;
+      if (authUser == null || !backendReady) {
+        throw StateError('Sign in with an active teacher account first.');
+      }
+      final doc = await Backend.instance.users.get(authUser.uid);
+      if (doc == null) {
+        throw StateError('The signed-in user profile was not found.');
+      }
+      final overview = await TeacherData.overview();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not save to the server. Please try again.'),
-        ),
-      );
+      String f(String key) => (doc[key] ?? '').toString();
+      setState(() {
+        _name = f('name').isNotEmpty ? f('name') : (authUser.displayName ?? '');
+        _email = f('contactEmail').isNotEmpty
+            ? f('contactEmail')
+            : (authUser.email ?? '');
+        _phone = f('phone');
+        _qualification = f('qualification');
+        _experience = f('experience');
+        _bio = f('bio');
+        _subjects = (overview['subjects'] as List).cast<String>();
+        _studentCount = overview['students'] as int;
+        _courseCount = overview['courses'] as int;
+        _loading = false;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Teacher profile Firestore load failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = error.toString();
+      });
     }
   }
+
+  Future<void> _saveProfile(Map<String, dynamic> profile) =>
+      Backend.instance.users.updateProfile(profile);
 
   Future<void> _editProfile() async {
     final nameController = TextEditingController(text: _name);
@@ -194,22 +197,42 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
     }
 
     if (result == true) {
-      setState(() {
-        _name = nameController.text.trim();
-        _email = emailController.text.trim();
-        _phone = phoneController.text.trim();
-        _qualification = qualificationController.text.trim();
-        _experience = experienceController.text.trim();
-        _bio = bioController.text.trim();
-      });
-      _saveProfile();
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Profile updated successfully.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      final profile = {
+        'name': nameController.text.trim(),
+        'contactEmail': emailController.text.trim(),
+        'phone': phoneController.text.trim(),
+        'qualification': qualificationController.text.trim(),
+        'experience': experienceController.text.trim(),
+        'bio': bioController.text.trim(),
+      };
+      setState(() => _saving = true);
+      try {
+        await _saveProfile(profile);
+        if (!mounted) return;
+        setState(() {
+          _name = profile['name'] as String;
+          _email = profile['contactEmail'] as String;
+          _phone = profile['phone'] as String;
+          _qualification = profile['qualification'] as String;
+          _experience = profile['experience'] as String;
+          _bio = profile['bio'] as String;
+          _saving = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Profile updated successfully.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } catch (error, stackTrace) {
+        debugPrint('Teacher profile Firestore save failed: $error');
+        debugPrintStack(stackTrace: stackTrace);
+        if (!mounted) return;
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save profile: $error')),
+        );
+      }
     }
 
     nameController.dispose();
@@ -276,7 +299,11 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
               children: [
                 _buildHeader(),
                 Expanded(
-                  child: SingleChildScrollView(
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _loadError != null
+                      ? _buildLoadError()
+                      : SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -325,6 +352,29 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
       ),
     );
   }
+
+  Widget _buildLoadError() => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.cloud_off_outlined, color: _muted, size: 42),
+          const SizedBox(height: 12),
+          Text(
+            'Could not load teacher profile.\n$_loadError',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Try again'),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _buildHeader() {
     return Container(
