@@ -81,6 +81,11 @@ class _StudentLessonDetailScreenState extends State<StudentLessonDetailScreen> {
         backgroundColor: AppColors.ivory,
         foregroundColor: AppColors.ink,
         elevation: 0,
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: Text(
           title,
           style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),

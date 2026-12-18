@@ -91,7 +91,7 @@ Future<Map<String, dynamic>?> showLessonEditorDialog(
               'title': title.text.trim(),
               'content': content.text.trim(),
               'description': description.text.trim(),
-              'order': parsedOrder,
+              'lesson_order': parsedOrder,
             });
           },
           child: const Text('Save'),

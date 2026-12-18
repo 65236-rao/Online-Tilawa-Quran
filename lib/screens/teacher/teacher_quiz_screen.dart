@@ -18,6 +18,7 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
   };
 
   bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -27,9 +28,18 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
 
   Future<void> _loadCourses() async {
     try {
+      setState(() {
+        _loading = true;
+        _loadError = null;
+      });
       final rows = await ApiTeacherCourseService.instance.getMine();
       if (mounted) setState(() => _courses = rows);
-    } catch (_) {}
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
     if (mounted) setState(() => _loading = false);
   }
 
@@ -49,21 +59,40 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
   }
 
   Future<void> _delete(int quizId) async {
-    await showDialog<bool>(
+    final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete quiz?'),
-        content: const Text(
-          'Quiz deletion is not supported by the backend API.',
-        ),
+        content: const Text('This action cannot be undone.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('OK'),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
           ),
         ],
       ),
     );
+    if (confirm != true) return;
+    try {
+      await ApiQuizService.instance.deleteQuiz(quizId);
+      if (context.mounted) setState(() {});
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Quiz deleted.')),
+        );
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not delete quiz: $error')),
+        );
+      }
+    }
   }
 
   Future<void> _results(Map<String, dynamic> quiz) async {
@@ -109,6 +138,11 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
     final live = _courses.isNotEmpty;
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text(
           'Quizzes',
           style: TextStyle(fontWeight: FontWeight.bold),
@@ -124,6 +158,35 @@ class _TeacherQuizScreenState extends State<TeacherQuizScreen> {
       body: SafeArea(
         child: _loading
             ? const Center(child: CircularProgressIndicator())
+            : _loadError != null
+            ? Center(
+                child: Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.error_outline, color: Colors.red, size: 48),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Could not load courses.',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _loadError!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.red[600]),
+                      ),
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: _loadCourses,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Try again'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
             : !live
             ? const Center(
                 child: Padding(
@@ -301,7 +364,14 @@ class _NewQuizScreenState extends State<_NewQuizScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('New quiz')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: const Text('New quiz'),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),

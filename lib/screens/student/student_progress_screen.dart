@@ -53,6 +53,11 @@ class _StudentProgressScreenState extends State<StudentProgressScreen> {
         backgroundColor: AppColors.ivory,
         foregroundColor: AppColors.ink,
         elevation: 0,
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text(
           'My Progress',
           style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),

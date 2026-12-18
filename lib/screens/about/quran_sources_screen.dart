@@ -24,7 +24,14 @@ class QuranSourcesScreen extends StatelessWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Sources and licenses')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: const Text('Sources and licenses'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [

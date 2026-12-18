@@ -10,7 +10,14 @@ class TeacherLessonManagerScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Assigned Courses')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: const Text('Assigned Courses'),
+      ),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: ApiTeacherCourseService.instance.getMine(),
         builder: (context, snapshot) {
@@ -296,7 +303,14 @@ class _TeacherCourseLessonsScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Lessons · ${widget.courseTitle}')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text('Lessons · ${widget.courseTitle}'),
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _addLesson(context),
         icon: const Icon(Icons.add),

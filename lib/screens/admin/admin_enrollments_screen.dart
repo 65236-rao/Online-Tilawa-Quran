@@ -1,7 +1,11 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
+import '../../config/api_config.dart';
 import '../../services/api/api_admin_enrollment_service.dart';
 import '../../services/api/api_admin_user_service.dart';
+import '../../services/api/api_auth_service.dart';
 import '../../services/api/api_course_request_service.dart';
 import '../../services/api/api_progress_service.dart';
 import '../../services/api/api_teacher_course_service.dart';
@@ -305,65 +309,73 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
               ),
               const SizedBox(height: 18),
               LayoutBuilder(
-                builder: (context, constraints) {
-                  final columns = constraints.maxWidth > 720 ? 3 : 2;
+                  builder: (context, constraints) {
+                    final columns = constraints.maxWidth > 720 ? 3 : 2;
+                    final tabController = DefaultTabController.of(context);
 
-                  return GridView.count(
-                    crossAxisCount: columns,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 1.5,
-                    children: [
-                      _AdminMetric(
+                    return GridView.count(
+                      crossAxisCount: columns,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      childAspectRatio: 1.5,
+                      children: [
+                        _AdminMetric(
                         title: 'Students',
                         value: '${summary.studentCount}',
                         icon: Icons.school_outlined,
                         color: AppColors.emerald,
+                        onTap: () => tabController.animateTo(1),
                       ),
                       _AdminMetric(
                         title: 'Teachers',
                         value: '${summary.teacherCount}',
                         icon: Icons.co_present_outlined,
                         color: AppColors.secondaryGreen,
+                        onTap: () => tabController.animateTo(2),
                       ),
                       _AdminMetric(
                         title: 'Pending accounts',
                         value: '${summary.pendingUsers}',
                         icon: Icons.pending_actions_outlined,
                         color: const Color(0xFFB07C19),
+                        onTap: () => tabController.animateTo(1),
                       ),
                       _AdminMetric(
                         title: 'Courses',
                         value: '${summary.courseCount}',
                         icon: Icons.menu_book_outlined,
                         color: AppColors.emerald,
+                        onTap: () => tabController.animateTo(5),
                       ),
                       _AdminMetric(
                         title: 'Published courses',
                         value: '${summary.publishedCourseCount}',
                         icon: Icons.public_outlined,
                         color: AppColors.secondaryGreen,
+                        onTap: () => tabController.animateTo(5),
                       ),
                       _AdminMetric(
                         title: 'Enrollments',
                         value: '${summary.enrollmentCount}',
                         icon: Icons.playlist_add_check_circle_outlined,
                         color: AppColors.emerald,
+                        onTap: () => tabController.animateTo(3),
                       ),
                       _AdminMetric(
                         title: 'Pending enrollments',
                         value: '${summary.pendingFirestoreEnrollments}',
                         icon: Icons.pending_actions_outlined,
                         color: AppColors.emerald,
+                        onTap: () => tabController.animateTo(3),
                       ),
-                      ],
+                    ],
 
                     );
                   },
                 ),
-                ..._buildProgressStatsWidgets(),
+              ..._buildProgressStatsWidgets(),
               const SizedBox(height: 18),
               Card(
                 child: Padding(
@@ -430,52 +442,77 @@ class _AdminSummary {
   });
 }
 
-class _AdminMetric extends StatelessWidget {
+class _AdminMetric extends StatefulWidget {
   final String title;
   final String value;
   final IconData icon;
   final Color color;
+  final VoidCallback? onTap;
 
   const _AdminMetric({
     required this.title,
     required this.value,
     required this.icon,
     required this.color,
+    this.onTap,
   });
 
   @override
+  State<_AdminMetric> createState() => _AdminMetricState();
+}
+
+class _AdminMetricState extends State<_AdminMetric> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: AppColors.ivoryLight,
+    final isClickable = widget.onTap != null;
+    return MouseRegion(
+      cursor: isClickable ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: isClickable ? (_) => setState(() => _hovered = true) : null,
+      onExit: isClickable ? (_) => setState(() => _hovered = false) : null,
+      child: InkWell(
+        onTap: widget.onTap,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Icon(icon, color: color),
-          Text(
-            value,
-            style: const TextStyle(
-              color: AppColors.ink,
-              fontSize: 24,
-              fontWeight: FontWeight.w900,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            color: _hovered ? AppColors.goldSoft : AppColors.ivoryLight,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: _hovered ? AppColors.emerald : AppColors.border,
+              width: _hovered ? 1.6 : 1,
             ),
           ),
-          Text(
-            title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: AppColors.muted,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Icon(widget.icon, color: widget.color),
+              const SizedBox(height: 6),
+              Text(
+                widget.value,
+                style: const TextStyle(
+                  color: AppColors.ink,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                widget.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -611,6 +648,177 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
     }
   }
 
+  Future<void> _viewUserDetails(BuildContext context, Map<String, dynamic> user) async {
+    final uid = user['id'];
+    if (uid == null) return;
+
+    try {
+      final token = await ApiAuthService.instance.getCurrentToken();
+      if (token == null || token.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Please sign in again.')),
+        );
+        return;
+      }
+
+      final response = await http
+          .get(
+            Uri.parse('${ApiConfig.baseUrl}/api/users/$uid'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 15));
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode != 200 || data['success'] != true) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(data['message'] ?? 'Unable to load user details.')),
+        );
+        return;
+      }
+
+      final u = Map<String, dynamic>.from(data['user']);
+      if (!context.mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('${u['full_name'] ?? 'User'} Details'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _DetailRow(icon: Icons.person, label: 'Name', value: (u['full_name'] ?? '').toString()),
+                _DetailRow(icon: Icons.email, label: 'Email', value: (u['email'] ?? '').toString()),
+                _DetailRow(icon: Icons.work_outline, label: 'Role', value: (u['role'] ?? '').toString()),
+                _DetailRow(icon: Icons.lock_outline, label: 'Status', value: (u['status'] ?? '').toString()),
+                _DetailRow(icon: Icons.access_time, label: 'Created', value: (u['created_at'] ?? '').toString()),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load user details: $e')),
+      );
+    }
+  }
+
+  Future<void> _editUser(BuildContext context, Map<String, dynamic> user) async {
+    final uid = user['id'];
+    if (uid == null) return;
+
+    final nameController = TextEditingController(text: (user['full_name'] ?? '').toString());
+    final emailController = TextEditingController(text: (user['email'] ?? '').toString());
+    String newRole = (user['role'] ?? '').toString();
+    String newStatus = (user['status'] ?? '').toString();
+
+    final isAdmin = await ApiAuthService.instance.getCurrentRole() == 'admin';
+
+    final formKey = GlobalKey<FormState>();
+
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Edit User'),
+          content: SizedBox(
+            width: 400,
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: nameController,
+                      decoration: const InputDecoration(labelText: 'Full name'),
+                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: emailController,
+                      decoration: const InputDecoration(labelText: 'Email address'),
+                      keyboardType: TextInputType.emailAddress,
+                      validator: (v) => v == null || !v.contains('@') ? 'Valid email required' : null,
+                    ),
+                    if (isAdmin) ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        value: newRole,
+                        decoration: const InputDecoration(labelText: 'Role'),
+                        items: ['student', 'teacher', 'admin']
+                            .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                            .toList(),
+                        onChanged: (v) => newRole = v!,
+                      ),
+                    ],
+                    if (isAdmin) ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        value: newStatus,
+                        decoration: const InputDecoration(labelText: 'Status'),
+                        items: ['active', 'inactive', 'pending']
+                            .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                            .toList(),
+                        onChanged: (v) => newStatus = v!,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.pop(dialogContext, true);
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    nameController.dispose();
+    emailController.dispose();
+
+    if (result != true || !context.mounted) return;
+
+    try {
+      await ApiAdminUserService.instance.updateUser(
+        userId: int.tryParse(uid.toString()) ?? 0,
+        fullName: nameController.text.trim(),
+        email: emailController.text.trim(),
+        role: isAdmin ? newRole : null,
+        status: isAdmin ? newStatus : null,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('User updated successfully.')),
+      );
+      await loadUsers();
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not update user: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isStudent = widget.role == 'student';
@@ -671,7 +879,7 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
               child: Column(
                 children: [
                   Icon(
-                    isStudent ? Icons.school_outlined : Icons.person_outline,
+                    isStudent ? Icons.school_outlined : Icons.person_outlined,
                     size: 60,
                     color: Colors.grey,
                   ),
@@ -686,93 +894,102 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
             final status = (user['status'] ?? 'pending').toString();
             final isActive = status == 'active';
 
-            return Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        CircleAvatar(
-                          backgroundColor: Colors.teal.shade50,
-                          child: Icon(
-                            isStudent ? Icons.school : Icons.person,
-                            color: Colors.teal,
+            return InkWell(
+              onTap: () => _viewUserDetails(context, user),
+              borderRadius: BorderRadius.circular(12),
+              child: Card(
+                margin: const EdgeInsets.only(bottom: 12),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: Colors.teal.shade50,
+                            child: Icon(
+                              isStudent ? Icons.school : Icons.person,
+                              color: Colors.teal,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                                Text(
+                                  email,
+                                  style: TextStyle(color: Colors.grey.shade700),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.edit_outlined, size: 20),
+                            tooltip: 'Edit user',
+                            onPressed: () => _editUser(context, user),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 24),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        children: [
+                          const Text('Status:'),
+                          Chip(
+                            label: Text(status.toUpperCase()),
+                            backgroundColor: isActive
+                                ? Colors.green.shade100
+                                : status == 'rejected'
+                                ? Colors.red.shade100
+                                : Colors.orange.shade100,
+                          ),
+                          if (status == 'pending' ||
+                              status == 'active' ||
+                              status == 'inactive')
+                            TextButton(
+                              onPressed: () => changeStatus(
+                                user,
+                                status == 'pending'
+                                    ? 'active'
+                                    : status == 'active'
+                                    ? 'inactive'
+                                    : 'active',
+                              ),
+                              child: Text(
+                                status == 'pending'
+                                    ? 'Approve'
+                                    : status == 'active'
+                                    ? 'Deactivate'
+                                    : 'Activate',
+                                style: TextStyle(
+                                  color: status == 'active'
+                                      ? Colors.red
+                                      : Colors.green,
                                 ),
                               ),
-                              Text(
-                                email,
-                                style: TextStyle(color: Colors.grey.shade700),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 24),
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 6,
-                      children: [
-                        const Text('Status:'),
-                        Chip(
-                          label: Text(status.toUpperCase()),
-                          backgroundColor: isActive
-                              ? Colors.green.shade100
-                              : status == 'rejected'
-                              ? Colors.red.shade100
-                              : Colors.orange.shade100,
-                        ),
-                        if (status == 'pending' ||
-                            status == 'active' ||
-                            status == 'inactive')
-                          TextButton(
-                            onPressed: () => changeStatus(
-                              user,
-                              status == 'pending'
-                                  ? 'active'
-                                  : status == 'active'
-                                  ? 'inactive'
-                                  : 'active',
                             ),
-                            child: Text(
-                              status == 'pending'
-                                  ? 'Approve'
-                                  : status == 'active'
-                                  ? 'Deactivate'
-                                  : 'Activate',
-                              style: TextStyle(
-                                color: status == 'active'
-                                    ? Colors.red
-                                    : Colors.green,
+                          if (status == 'pending')
+                            TextButton(
+                              onPressed: () => changeStatus(user, 'rejected'),
+                              child: const Text(
+                                'Reject',
+                                style: TextStyle(color: Colors.red),
                               ),
                             ),
-                          ),
-                        if (status == 'pending')
-                          TextButton(
-                            onPressed: () => changeStatus(user, 'rejected'),
-                            child: const Text(
-                              'Reject',
-                              style: TextStyle(color: Colors.red),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -1182,6 +1399,44 @@ class _AdminCourseRequestsTabState extends State<AdminCourseRequestsTab> {
           ),
         );
       },
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+
+  const _DetailRow({required this.icon, required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: Colors.grey.shade600),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

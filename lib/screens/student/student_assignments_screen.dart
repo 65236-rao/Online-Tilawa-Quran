@@ -168,6 +168,11 @@ class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text(
           'My Assignments',
           style: TextStyle(fontWeight: FontWeight.bold),
@@ -306,7 +311,14 @@ class _AssignmentDetailScreenState extends State<_AssignmentDetailScreen> {
     final sub = widget.item.submission;
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: Text((a['title'] ?? 'Assignment').toString())),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text((a['title'] ?? 'Assignment').toString()),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),

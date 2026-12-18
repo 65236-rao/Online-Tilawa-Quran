@@ -21,22 +21,16 @@ class ApiProfileService {
 
   Future<Map<String, dynamic>> getProfile(String userId) async {
     final token = await _getToken();
-    // Use the users list endpoint and find the user
     final response = await http
         .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/users'),
+          Uri.parse('${ApiConfig.baseUrl}/api/users/$userId'),
           headers: {'Authorization': 'Bearer $token'},
         )
         .timeout(const Duration(seconds: 15));
 
     final data = jsonDecode(response.body);
     if (response.statusCode == 200 && data['success'] == true) {
-      final users = List<Map<String, dynamic>>.from(data['users']);
-      final user = users.firstWhere(
-        (u) => u['id'].toString() == userId,
-        orElse: () => <String, dynamic>{},
-      );
-      return user;
+      return Map<String, dynamic>.from(data['user']);
     }
     throw Exception(data['message'] ?? 'Unable to load profile.');
   }

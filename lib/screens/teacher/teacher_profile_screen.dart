@@ -389,6 +389,11 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
       ),
       child: Row(
         children: [
+          IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => Navigator.of(context).maybePop(),
+            tooltip: 'Back',
+          ),
           Container(
             height: 44,
             width: 44,

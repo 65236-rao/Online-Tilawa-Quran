@@ -160,6 +160,11 @@ class _VerseSearchScreenState extends State<VerseSearchScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: TextField(
           controller: _controller,
           autofocus: true,

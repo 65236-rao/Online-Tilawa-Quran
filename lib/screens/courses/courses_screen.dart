@@ -101,6 +101,11 @@ class _CoursesScreenState extends State<CoursesScreen> {
         backgroundColor: appCream,
         foregroundColor: appInk,
         elevation: 0,
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text(
           'Explore Courses',
           style: TextStyle(fontWeight: FontWeight.bold),

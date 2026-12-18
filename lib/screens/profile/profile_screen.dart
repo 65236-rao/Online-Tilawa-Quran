@@ -64,6 +64,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         backgroundColor: appCream,
         foregroundColor: appInk,
         elevation: 0,
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text(
           'My Profile',
           style: TextStyle(fontWeight: FontWeight.bold),

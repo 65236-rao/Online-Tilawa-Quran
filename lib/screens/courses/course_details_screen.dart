@@ -312,6 +312,11 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
         foregroundColor: appInk,
         elevation: 0,
         scrolledUnderElevation: 0,
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text(
           'Course Details',
           style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),

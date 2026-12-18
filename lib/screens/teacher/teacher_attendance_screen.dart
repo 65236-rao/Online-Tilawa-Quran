@@ -314,6 +314,11 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
       child: Row(
         children: [
+          IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => Navigator.of(context).maybePop(),
+            tooltip: 'Back',
+          ),
           Container(
             width: 46,
             height: 46,

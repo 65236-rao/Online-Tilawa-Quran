@@ -167,6 +167,11 @@ class _StudentQuizzesScreenState extends State<StudentQuizzesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text(
           'Quizzes',
           style: TextStyle(fontWeight: FontWeight.bold),
@@ -281,7 +286,14 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
   Widget build(BuildContext context) {
     final title = (widget.quiz['title'] ?? 'Quiz').toString();
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text(title),
+      ),
       body: SafeArea(child: _finished ? _result(context) : _question(context)),
     );
   }

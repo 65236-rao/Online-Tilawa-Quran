@@ -30,6 +30,8 @@ class TeacherAssignmentManagerScreen extends StatefulWidget {
 class _TeacherAssignmentManagerScreenState
     extends State<TeacherAssignmentManagerScreen> {
   List<Map<String, dynamic>> _courses = [];
+  bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -39,9 +41,19 @@ class _TeacherAssignmentManagerScreenState
 
   Future<void> _loadCourses() async {
     try {
+      setState(() {
+        _loading = true;
+        _loadError = null;
+      });
       final rows = await ApiTeacherCourseService.instance.getMine();
       if (mounted) setState(() => _courses = rows);
-    } catch (_) {}
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+    if (mounted) setState(() => _loading = false);
   }
 
   String _courseTitle(dynamic id) {
@@ -163,6 +175,11 @@ class _TeacherAssignmentManagerScreenState
     final live = _courses.isNotEmpty;
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text(
           'Assignments & Grading',
           style: TextStyle(fontWeight: FontWeight.bold),
@@ -176,7 +193,38 @@ class _TeacherAssignmentManagerScreenState
             )
           : null,
       body: SafeArea(
-        child: !live
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _loadError != null
+            ? Center(
+                child: Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.error_outline, color: Colors.red, size: 48),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Could not load courses.',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _loadError!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.red[600]),
+                      ),
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: _loadCourses,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Try again'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : !live
             ? const Center(
                 child: Padding(
                   padding: EdgeInsets.all(32),
@@ -383,6 +431,11 @@ class _SubmissionsScreenState extends State<_SubmissionsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: Text((widget.assignment['title'] ?? 'Submissions').toString()),
       ),
       body: SafeArea(

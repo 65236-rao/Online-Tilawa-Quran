@@ -131,6 +131,11 @@ class _StudentEnrollmentsScreenState extends State<StudentEnrollmentsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text(
           'My Enrollments',
           style: TextStyle(fontWeight: FontWeight.bold),
@@ -450,6 +455,11 @@ class _StudentCourseLearningScreenState extends State<StudentCourseLearningScree
 
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: Text(courseTitle),
         actions: [
           IconButton(

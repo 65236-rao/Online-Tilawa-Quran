@@ -21,6 +21,11 @@ class PendingApprovalScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.ivory,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text('Application Status'),
         backgroundColor: AppColors.emerald,
         foregroundColor: Colors.white,

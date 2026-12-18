@@ -165,6 +165,11 @@ class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text(
           'My Courses',
           style: TextStyle(fontWeight: FontWeight.bold),
@@ -423,6 +428,11 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
     }
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: Text((course['title'] ?? '').toString()),
         actions: [
           IconButton(

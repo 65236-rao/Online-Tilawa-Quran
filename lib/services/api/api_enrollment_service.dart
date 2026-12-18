@@ -68,4 +68,32 @@ class ApiEnrollmentService {
       data['message'] ?? 'Unable to load enrollments.',
     );
   }
+
+  Future<List<Map<String, dynamic>>> getEnrollmentsForTeacher() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('api_token');
+
+    if (token == null || token.isEmpty) {
+      throw Exception('Please log in first.');
+    }
+
+    final response = await http
+        .get(
+          Uri.parse('${ApiConfig.baseUrl}/api/enrollments/teacher/mine'),
+          headers: {
+            'Authorization': 'Bearer $token',
+          },
+        )
+        .timeout(const Duration(seconds: 15));
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return List<Map<String, dynamic>>.from(data['enrollments']);
+    }
+
+    throw Exception(
+      data['message'] ?? 'Unable to load enrollments.',
+    );
+  }
 }

@@ -103,4 +103,41 @@ class ApiAdminUserService {
 
     throw Exception(data['message'] ?? 'Unable to update account.');
   }
+
+  // UPDATE USER PROFILE (admin: name, email, role, status)
+  Future<String> updateUser({
+    required int userId,
+    required String fullName,
+    required String email,
+    String? role,
+    String? status,
+  }) async {
+    final token = await _getToken();
+
+    final body = <String, dynamic>{
+      'full_name': fullName,
+      'email': email,
+    };
+    if (role != null) body['role'] = role;
+    if (status != null) body['status'] = status;
+
+    final response = await http
+        .patch(
+          Uri.parse('${ApiConfig.baseUrl}/api/users/$userId'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 15));
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      return data['message'] ?? 'User updated successfully.';
+    }
+
+    throw Exception(data['message'] ?? 'Unable to update user.');
+  }
 }

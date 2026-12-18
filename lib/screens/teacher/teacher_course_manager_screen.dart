@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/api/api_teacher_course_service.dart';
 import '../../services/api/api_course_request_service.dart';
+import '../../services/api/api_lesson_service.dart';
 
 class TeacherCourseManagerScreen extends StatefulWidget {
   const TeacherCourseManagerScreen({super.key});
@@ -148,6 +149,11 @@ class _TeacherCourseManagerScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text(
           'Manage Courses',
           style: TextStyle(fontWeight: FontWeight.bold),
@@ -380,7 +386,14 @@ class _CourseFormScreenState extends State<_CourseFormScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(editing ? 'Edit Course' : 'Create Course')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text(editing ? 'Edit Course' : 'Create Course'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -477,9 +490,7 @@ class _LessonsScreenState extends State<_LessonsScreen> {
   }
 
   Future<List<Map<String, dynamic>>> _loadLessonsFromApi() async {
-    // Import here to avoid circular dependency
-    // Use the lesson manager screen's course lessons logic
-    return <Map<String, dynamic>>[];
+    return ApiLessonService.instance.getLessons(courseId);
   }
 
   void openLesson(Map<String, dynamic> lesson) {
@@ -571,16 +582,17 @@ class _LessonsScreenState extends State<_LessonsScreen> {
     }
 
     try {
-      // Import the lesson service here
-      // We'll use the TeacherLessonManagerScreen's pattern
-      // For now, show a message that lesson creation via this path is not yet connected
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Use Assigned Course Lessons to add lessons.'),
-          ),
-        );
-      }
+      await ApiLessonService.instance.addLesson(
+        courseId: courseId,
+        title: t,
+        description: lessonDescription.text.trim(),
+        content: c,
+        lessonOrder: lessons.length + 1,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Lesson added.')));
+      await loadLessons();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -592,6 +604,11 @@ class _LessonsScreenState extends State<_LessonsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: Text('Lessons: ${widget.course['title']}'),
         actions: [
           IconButton(onPressed: loadLessons, icon: const Icon(Icons.refresh)),
@@ -678,7 +695,14 @@ class _LessonReadingScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF8F6EF),
-      appBar: AppBar(title: const Text('Lesson Material')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: const Text('Lesson Material'),
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Card(

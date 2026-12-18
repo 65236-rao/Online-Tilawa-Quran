@@ -45,6 +45,7 @@ class ApiTeacherCourseService {
     required String title,
     required String description,
     required String level,
+    int? teacherId,
   }) async {
     final response = await http
         .post(
@@ -54,7 +55,7 @@ class ApiTeacherCourseService {
             'title': title,
             'description': description,
             'level': level,
-            'teacher_id': null,
+            'teacher_id': teacherId,
           }),
         )
         .timeout(const Duration(seconds: 15));
@@ -74,6 +75,7 @@ class ApiTeacherCourseService {
     required String description,
     required String level,
     required String status,
+    int? teacherId,
   }) async {
     final response = await http
         .put(
@@ -84,6 +86,7 @@ class ApiTeacherCourseService {
             'description': description,
             'level': level,
             'status': status,
+            'teacher_id': teacherId,
           }),
         )
         .timeout(const Duration(seconds: 15));

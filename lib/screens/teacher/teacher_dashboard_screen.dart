@@ -322,6 +322,11 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   Widget _buildHeader(BuildContext context) {
     return Row(
       children: [
+        IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+          tooltip: 'Back',
+        ),
         const TilawaBrandMark(size: 48),
         const SizedBox(width: 12),
         const Expanded(

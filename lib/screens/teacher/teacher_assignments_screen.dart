@@ -245,6 +245,11 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
       ),
       child: Row(
         children: [
+          IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => Navigator.of(context).maybePop(),
+            tooltip: 'Back',
+          ),
           Container(
             height: 44,
             width: 44,

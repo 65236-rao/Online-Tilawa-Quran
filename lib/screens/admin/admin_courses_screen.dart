@@ -1,13 +1,21 @@
 import 'package:flutter/material.dart';
 
 import '../../services/api/api_admin_user_service.dart';
+import '../../services/api/api_admin_enrollment_service.dart';
 import '../../services/api/api_courses_service.dart';
 import '../../services/api/api_lesson_service.dart';
 import '../../services/api/api_teacher_course_service.dart';
 import '../../theme/app_theme.dart';
 
-class AdminCoursesScreen extends StatelessWidget {
+class AdminCoursesScreen extends StatefulWidget {
   const AdminCoursesScreen({super.key});
+
+  @override
+  State<AdminCoursesScreen> createState() => _AdminCoursesScreenState();
+}
+
+class _AdminCoursesScreenState extends State<AdminCoursesScreen> {
+  int _refreshKey = 0;
 
   Future<void> _editCourse(
     BuildContext context, {
@@ -16,8 +24,19 @@ class AdminCoursesScreen extends StatelessWidget {
     final teachers = <Map<String, dynamic>>[];
     try {
       final allUsers = await ApiAdminUserService.instance.getAllUsers();
-      teachers.addAll(allUsers.where((u) => (u['role'] ?? '').toString() == 'teacher').toList());
-    } catch (_) {}
+      teachers.addAll(allUsers
+          .where((u) =>
+              (u['role'] ?? '').toString() == 'teacher' &&
+              (u['status'] ?? '').toString() == 'active')
+          .toList());
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load teachers: $error')),
+        );
+      }
+      return;
+    }
 
     if (!context.mounted) return;
 
@@ -33,6 +52,7 @@ class AdminCoursesScreen extends StatelessWidget {
           title: data['title'] as String,
           description: data['description'] as String,
           level: data['level'] as String,
+          teacherId: data['teacher_id'] as int?,
         );
       } else {
         final id = course['id'] as int;
@@ -42,6 +62,7 @@ class AdminCoursesScreen extends StatelessWidget {
           description: data['description'] as String,
           level: data['level'] as String,
           status: data['status'] as String,
+          teacherId: data['teacher_id'] as int?,
         );
       }
       if (context.mounted) {
@@ -58,17 +79,33 @@ class AdminCoursesScreen extends StatelessWidget {
   }
 
   Future<void> _deleteCourse(BuildContext context, Map<String, dynamic> course) async {
+    final id = course['id'] as int;
+
+    int enrollmentCount = 0;
+    try {
+      final all = await ApiAdminEnrollmentService.instance.getAllEnrollments();
+      if (!context.mounted) return;
+      enrollmentCount = all.where((e) => (e['course_id'] as num?)?.toInt() == id).length;
+    } catch (_) {}
+
+    if (!context.mounted) return;
+
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete course?'),
-        content: const Text('This also removes its lessons.'),
+        content: Text(
+          enrollmentCount > 0
+              ? 'This will also remove $enrollmentCount enrollment(s) and all lessons.'
+              : 'This also removes its lessons.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Delete'),
           ),
@@ -78,7 +115,6 @@ class AdminCoursesScreen extends StatelessWidget {
     if (confirm != true) return;
 
     try {
-      final id = course['id'] as int;
       await ApiCoursesService.instance.deleteCourse(id);
       if (context.mounted) {
         ScaffoldMessenger.of(context)
@@ -97,6 +133,11 @@ class AdminCoursesScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.ivory,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text('Course Management'),
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -105,6 +146,7 @@ class AdminCoursesScreen extends StatelessWidget {
         label: const Text('Add course'),
       ),
       body: FutureBuilder<List<Map<String, dynamic>>>(
+        key: ValueKey(_refreshKey),
         future: ApiTeacherCourseService.instance.getMine(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -123,7 +165,7 @@ class AdminCoursesScreen extends StatelessWidget {
                         textAlign: TextAlign.center),
                     const SizedBox(height: 16),
                     FilledButton(
-                      onPressed: () {},
+                      onPressed: () => setState(() => _refreshKey++),
                       child: const Text('Try Again'),
                     ),
                   ],
@@ -215,6 +257,8 @@ class _CourseEditorState extends State<_CourseEditor> {
   late final TextEditingController _description;
   late final TextEditingController _levelController;
   late String _status;
+  int? _teacherId;
+  late final List<Map<String, dynamic>> _teachers;
 
   static const _levels = ['Beginner', 'Intermediate', 'Advanced'];
   static const _statuses = ['draft', 'published', 'archived'];
@@ -233,6 +277,20 @@ class _CourseEditorState extends State<_CourseEditor> {
     );
     _status = (course?['status'] ?? 'draft').toString();
     if (!_statuses.contains(_status)) _status = 'draft';
+    _teacherId = (course?['teacher_id'] as num?)?.toInt();
+    _teachers = [...widget.teachers];
+    final currentId = (course?['teacher_id'] as num?)?.toInt();
+    if (currentId != null) {
+      final current = widget.teachers.firstWhere(
+        (t) => (t['id'] as num?)?.toInt() == currentId,
+        orElse: () => <String, dynamic>{
+          'id': currentId,
+          'full_name': 'Unassigned (Inactive or not found)',
+          'status': 'inactive',
+        },
+      );
+      _teachers.add(current);
+    }
   }
 
   @override
@@ -252,6 +310,7 @@ class _CourseEditorState extends State<_CourseEditor> {
       'description': _description.text.trim(),
       'level': _levelController.text.trim(),
       'status': _status,
+      'teacher_id': _teacherId,
     });
   }
 
@@ -306,6 +365,25 @@ class _CourseEditorState extends State<_CourseEditor> {
                 onChanged: (value) {
                   if (value != null) setState(() => _status = value);
                 },
+              ),
+              DropdownButtonFormField<int?>(
+                initialValue: _teacherId,
+                decoration: const InputDecoration(labelText: 'Assign Teacher'),
+                hint: const Text('Unassigned'),
+                items: _teachers
+                    .map(
+                      (t) => DropdownMenuItem<int?>(
+                        value: (t['id'] as num).toInt(),
+                        child: Text(
+                          (t['full_name'] ?? t['name'] ?? 'Teacher #${t['id']}').toString(),
+                          style: (t['status'] ?? '').toString() == 'inactive'
+                              ? const TextStyle(color: Colors.grey)
+                              : null,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) => setState(() => _teacherId = value),
               ),
             ],
           ),

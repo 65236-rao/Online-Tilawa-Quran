@@ -12,6 +12,11 @@ class AdminPublicLessonsScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.ivory,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text('Public Lessons'),
       ),
       body: FutureBuilder<List<Map<String, dynamic>>>(

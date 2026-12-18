@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_brand.dart';
-import '../../services/api/api_teacher_course_service.dart';
-import '../../services/api/api_attendance_service.dart';
+import '../../services/api/api_enrollment_service.dart';
 
 const Color _green = Color(0xFF123D32);
 const Color _cream = Color(0xFFF7F3E9);
@@ -35,35 +34,22 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
       _loadError = null;
     });
     try {
-      final courses = await ApiTeacherCourseService.instance.getMine();
-      final List<Map<String, dynamic>> allStudents = [];
-      final seenIds = <int>{};
-
-      for (final course in courses) {
-        final cid = course['id'];
-        if (cid == null) continue;
-        try {
-          final records = await ApiAttendanceService.instance.getForCourse(cid);
-          for (final r in records) {
-            final sid = r['student_id'];
-            if (sid == null || seenIds.contains(sid)) continue;
-            seenIds.add(sid);
-            allStudents.add({
-              'id': sid.toString(),
-              'name': (r['student_name'] ?? 'Student').toString(),
-              'course': (course['title'] ?? 'Course').toString(),
-              'courseId': cid.toString(),
-              'progress': 0.0,
-              'lessons': 'No lessons yet',
-              'color': _tint(allStudents.length),
-            });
-          }
-        } catch (_) {}
-      }
-
+      final enrollments = await ApiEnrollmentService.instance.getEnrollmentsForTeacher();
       if (!mounted) return;
       setState(() {
-        _students = allStudents;
+        _students = enrollments.asMap().entries.map((entry) {
+          final i = entry.key;
+          final e = entry.value;
+          return {
+            'id': (e['id'] ?? '').toString(),
+            'name': (e['student_name'] ?? 'Student').toString(),
+            'course': (e['course_title'] ?? 'Course').toString(),
+            'courseId': (e['course_id'] ?? '').toString(),
+            'progress': 0.0,
+            'lessons': (e['course_level'] ?? 'Level').toString(),
+            'color': _tint(i),
+          };
+        }).toList();
         _loading = false;
       });
     } catch (error, stackTrace) {
@@ -183,6 +169,11 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
       child: Row(
         children: [
+          IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => Navigator.of(context).maybePop(),
+            tooltip: 'Back',
+          ),
           Container(
             width: 46,
             height: 46,

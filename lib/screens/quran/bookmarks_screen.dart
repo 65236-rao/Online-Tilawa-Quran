@@ -23,7 +23,14 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
     final state = UserStateService.instance;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Bookmarks')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: const Text('Bookmarks'),
+      ),
       body: FutureBuilder<List<Surah>>(
         future: QuranRepository.instance.load(),
         builder: (context, snapshot) {
