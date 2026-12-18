@@ -81,6 +81,25 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
   List<Widget> _buildProgressStatsWidgets() {
     if (_progressStats == null) return [];
 
+    final overview = _progressStats!['overview'] as Map<String, dynamic>? ?? {};
+    final courses = _progressStats!['courses'] as List<dynamic>? ?? [];
+
+    final totalCompleted = (overview['total_completed'] as num?)?.toInt() ?? 0;
+    final totalInProgress = (overview['total_in_progress'] as num?)?.toInt() ?? 0;
+    final totalRecords = (overview['total_progress_records'] as num?)?.toInt() ?? 0;
+    final totalStudentsWithProgress = (overview['total_students_with_progress'] as num?)?.toInt() ?? 0;
+    final totalCoursesWithProgress = (overview['total_courses_with_progress'] as num?)?.toInt() ?? 0;
+
+    // Calculate average completion from courses data
+    double avgCompletion = 0;
+    if (courses.isNotEmpty) {
+      double sum = 0;
+      for (final course in courses) {
+        sum += ((course['completion_percentage'] as num?)?.toDouble() ?? 0.0);
+      }
+      avgCompletion = sum / courses.length;
+    }
+
     return [
       const SizedBox(height: 18),
       const Text(
@@ -105,28 +124,40 @@ class _AdminOverviewTabState extends State<AdminOverviewTab> {
             childAspectRatio: 1.5,
             children: [
               _AdminMetric(
-                title: 'Total Lessons',
-                value: '${_progressStats!['total_lessons'] ?? 0}',
-                icon: Icons.menu_book_outlined,
+                title: 'Students with Progress',
+                value: '$totalStudentsWithProgress',
+                icon: Icons.school_outlined,
                 color: AppColors.emerald,
               ),
               _AdminMetric(
+                title: 'Courses with Progress',
+                value: '$totalCoursesWithProgress',
+                icon: Icons.menu_book_outlined,
+                color: AppColors.secondaryGreen,
+              ),
+              _AdminMetric(
                 title: 'Completed Lessons',
-                value: '${_progressStats!['completed_lessons'] ?? 0}',
+                value: '$totalCompleted',
                 icon: Icons.check_circle_outlined,
                 color: AppColors.emerald,
               ),
               _AdminMetric(
                 title: 'In Progress',
-                value: '${_progressStats!['in_progress_lessons'] ?? 0}',
+                value: '$totalInProgress',
                 icon: Icons.play_circle_outlined,
                 color: AppColors.gold,
               ),
               _AdminMetric(
-                title: 'Avg Completion',
-                value: '${(_progressStats!['average_completion'] as num?)?.round() ?? 0}%',
-                icon: Icons.trending_up_outlined,
+                title: 'Total Records',
+                value: '$totalRecords',
+                icon: Icons.analytics_outlined,
                 color: AppColors.secondaryGreen,
+              ),
+              _AdminMetric(
+                title: 'Avg Completion',
+                value: '${avgCompletion.round()}%',
+                icon: Icons.trending_up_outlined,
+                color: AppColors.gold,
               ),
             ],
           );

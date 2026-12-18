@@ -76,11 +76,41 @@ class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
             }
           }
 
+          // Compute progress stats from courseProgress if available
+          int completedLessons = 0;
+          int totalLessons = lessons.length;
+          double progressPercent = 0.0;
+          Map<String, dynamic>? nextLesson;
+
+          if (courseProgress != null) {
+            final lessonsProgress = (courseProgress['lessons'] as List<dynamic>?) ?? [];
+            totalLessons = lessonsProgress.isNotEmpty ? lessonsProgress.length : lessons.length;
+            for (final l in lessonsProgress) {
+              final status = (l['status'] ?? 'not_started').toString();
+              if (status == 'completed') {
+                completedLessons++;
+              } else if (status == 'in_progress' && nextLesson == null) {
+                nextLesson = l as Map<String, dynamic>;
+              } else if (status == 'not_started' && nextLesson == null) {
+                nextLesson = l as Map<String, dynamic>;
+              }
+            }
+            progressPercent = totalLessons > 0 ? (completedLessons / totalLessons * 100) : 0.0;
+          } else {
+            // Fallback to enrollment progress
+            progressPercent = (e['progress'] as num?)?.toDouble() ?? 0.0;
+            completedLessons = (e['lessons_completed'] as num?)?.toInt() ?? 0;
+          }
+
           items.add({
             'course': courseResp,
             'enrollment': e,
             'lessons': lessons,
             'progress': courseProgress,
+            'completed_lessons': completedLessons,
+            'total_lessons': totalLessons,
+            'progress_percent': progressPercent,
+            'next_lesson': nextLesson,
           });
         } catch (_) {
           continue;
@@ -161,58 +191,53 @@ class _StudentMyCoursesScreenState extends State<StudentMyCoursesScreen> {
                         itemBuilder: (context, i) {
                           final it = _items[i];
                           final course = it['course'] as Map<String, dynamic>;
-                          final enrollment = it['enrollment'] as Map<String, dynamic>;
                           final lessons = it['lessons'] as List<Map<String, dynamic>>;
-
-                          final progress = enrollment['progress'] as num? ?? 0.0;
-                          final done = enrollment['lessons_completed'] as num? ?? 0;
-                          final apiProgress = it['progress'] as Map<String, dynamic>?;
 
                           return Card(
                             child: InkWell(
                               onTap: () => _open(it),
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      (course['title'] ?? '').toString(),
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 15,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      (course['teacher_name'] ?? '').toString(),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    LinearProgressIndicator(
-                                      value: ((apiProgress?['progress_percent'] as num?)?.toDouble() ?? (progress * 100)) / 100.0,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      '${apiProgress?['completed_lessons'] ?? done} of ${apiProgress?['total_lessons'] ?? lessons.length} lessons \u2022 ${((apiProgress?['progress_percent'] as num?)?.toDouble() ?? (progress * 100)).round()}%',
-                                    ),
-                                    const SizedBox(height: 10),
-                                    if (apiProgress?['next_lesson'] != null)
-                                      OutlinedButton.icon(
-                                        onPressed: () => Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => StudentLessonDetailScreen(lesson: apiProgress!['next_lesson']),
-                                          ),
-                                        ),
-                                        icon: const Icon(Icons.play_arrow),
-                                        label: Text('Continue: ${(apiProgress!['next_lesson']['title'] ?? '').toString()}'),
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: AppColors.emerald,
-                                        ),
-                                      ),
-                                  ],
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              (course['title'] ?? '').toString(),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              (course['teacher_name'] ?? '').toString(),
+                            ),
+                            const SizedBox(height: 10),
+                            LinearProgressIndicator(
+                              value: ((it['progress_percent'] as num?)?.toDouble() ?? 0.0) / 100.0,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              '${it['completed_lessons'] ?? 0} of ${it['total_lessons'] ?? lessons.length} lessons \u2022 ${((it['progress_percent'] as num?)?.toDouble() ?? 0.0).round()}%',
+                            ),
+                            const SizedBox(height: 10),
+                            if (it['next_lesson'] != null)
+                              OutlinedButton.icon(
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => StudentLessonDetailScreen(lesson: it['next_lesson']),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.play_arrow),
+                                label: Text('Continue: ${(it['next_lesson']['lesson_title'] ?? '').toString()}'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.emerald,
                                 ),
                               ),
+                          ],
+                        ),
+                      ),
                             ),
                           );
                         },
@@ -233,8 +258,6 @@ class _EnrolledCourseScreen extends StatefulWidget {
 
 class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
   late final Set<String> _done = {};
-  bool _loadingNextLesson = false;
-  Map<String, dynamic>? _nextLesson;
 
   String get _courseId => (widget.item['course'] as Map)['id'].toString();
 
@@ -242,7 +265,6 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
   void initState() {
     super.initState();
     _loadProgressFromApi();
-    _loadNextLesson();
   }
 
   Future<void> _loadProgressFromApi() async {
@@ -264,24 +286,6 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
       setState(() => _done.addAll(done));
     } catch (e) {
       debugPrint('Failed to load progress: $e');
-    }
-  }
-
-  Future<void> _loadNextLesson() async {
-    final courseId = int.tryParse(_courseId) ?? 0;
-    if (courseId == 0) return;
-
-    setState(() => _loadingNextLesson = true);
-    try {
-      final result = await apiProgressService.getNextLesson(courseId);
-      if (!mounted) return;
-      if (result['next_lesson'] != null) {
-        setState(() => _nextLesson = result['next_lesson'] as Map<String, dynamic>);
-      }
-    } catch (e) {
-      debugPrint('Failed to load next lesson: $e');
-    } finally {
-      if (mounted) setState(() => _loadingNextLesson = false);
     }
   }
 
@@ -401,20 +405,19 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
   Widget build(BuildContext context) {
     final course = widget.item['course'] as Map<String, dynamic>;
     final lessons = widget.item['lessons'] as List<Map<String, dynamic>>;
-    final progress = lessons.isEmpty ? 0.0 : _done.length / lessons.length;
-
-    // Also get progress from the API data if available
-    final apiProgress = widget.item['progress'] as Map<String, dynamic>?;
-    final apiProgressPercent = (apiProgress?['progress_percent'] as num?)?.toDouble() ?? (progress * 100);
-    final apiLessonsCompleted = (apiProgress?['completed_lessons'] as num?)?.toInt() ?? _done.length;
-    final apiTotalLessons = (apiProgress?['total_lessons'] as num?)?.toInt() ?? lessons.length;
+    final completedLessons = (widget.item['completed_lessons'] as num?)?.toInt() ?? 0;
+    final totalLessons = (widget.item['total_lessons'] as num?)?.toInt() ?? lessons.length;
+    final progress = totalLessons > 0 ? completedLessons / totalLessons : 0.0;
+    final progressPercent = (widget.item['progress_percent'] as num?)?.toDouble() ?? (progress * 100);
+    final nextLesson = widget.item['next_lesson'] as Map<String, dynamic>?;
 
     Map<String, dynamic>? lastCompleted;
-    if (_done.isNotEmpty) {
+    if (nextLesson != null) {
+      // If there's a next lesson, we don't show last completed
+    } else if (completedLessons > 0 && lessons.isNotEmpty) {
       for (final lesson in lessons) {
-        if (lesson['id'].toString() == _done.last) {
-          lastCompleted = lesson;
-          break;
+        if (lesson['id'].toString() == nextLesson?['lesson_id']?.toString()) {
+          // This is the next lesson, so previous was completed
         }
       }
     }
@@ -442,13 +445,11 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
           children: [
             Text((course['description'] ?? '').toString()),
             const SizedBox(height: 16),
-            LinearProgressIndicator(value: (apiProgressPercent / 100).clamp(0.0, 1.0).toDouble()),
+            LinearProgressIndicator(value: (progressPercent / 100).clamp(0.0, 1.0).toDouble()),
             const SizedBox(height: 6),
-            Text('$apiLessonsCompleted of $apiTotalLessons lessons complete (${apiProgressPercent.round()}%)'),
+            Text('$completedLessons of $totalLessons lessons complete (${progressPercent.round()}%)'),
             const SizedBox(height: 16),
-            if (_loadingNextLesson)
-              Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()))
-            else if (_nextLesson != null) ...[
+            if (nextLesson != null) ...[
               Card(
                 color: AppColors.paleYellow,
                 child: Padding(
@@ -467,14 +468,14 @@ class _EnrolledCourseScreenState extends State<_EnrolledCourseScreen> {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      Text((_nextLesson!['title'] ?? '').toString(), style: const TextStyle(fontSize: 15)),
-                      Text((_nextLesson!['description'] ?? '').toString(), style: const TextStyle(color: AppColors.muted)),
+                      Text((nextLesson['lesson_title'] ?? '').toString(), style: const TextStyle(fontSize: 15)),
+                      Text((nextLesson['description'] ?? '').toString(), style: const TextStyle(color: AppColors.muted)),
                       const SizedBox(height: 12),
                       FilledButton.icon(
                         onPressed: () => Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => StudentLessonDetailScreen(lesson: _nextLesson!),
+                            builder: (_) => StudentLessonDetailScreen(lesson: nextLesson),
                           ),
                         ),
                         icon: const Icon(Icons.arrow_forward),

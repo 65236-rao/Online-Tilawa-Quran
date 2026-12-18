@@ -249,17 +249,26 @@ class _TeacherProgressScreenState extends State<TeacherProgressScreen> {
   Widget _buildProgressView() {
     final course = _selectedCourseProgress?['course'] as Map<String, dynamic>?;
     final students = _selectedCourseProgress?['students'] as List<dynamic>? ?? [];
-    final stats = _selectedCourseProgress?['stats'] as Map<String, dynamic>?;
+    final totalStudents = (_selectedCourseProgress?['total_students'] as num?)?.toInt() ?? 0;
+    final avgCompletion = (_selectedCourseProgress?['average_completion_percentage'] as num?)?.toDouble() ?? 0.0;
 
     if (course == null) {
       return _buildEmptyState();
     }
 
     final courseTitle = (course['title'] ?? 'Unknown Course').toString();
-    final totalStudents = (stats?['total_students'] as num?)?.toInt() ?? students.length;
-    final completedStudents = (stats?['completed_students'] as num?)?.toInt() ?? 0;
-    final inProgressStudents = (stats?['in_progress_students'] as num?)?.toInt() ?? 0;
-    final avgProgress = (stats?['average_progress'] as num?)?.toDouble() ?? 0.0;
+
+    // Calculate stats from students data
+    int completedStudents = 0;
+    int inProgressStudents = 0;
+    for (final student in students) {
+      final progress = (student['completion_percentage'] as num?)?.toDouble() ?? 0.0;
+      if (progress >= 100) {
+        completedStudents++;
+      } else if (progress > 0) {
+        inProgressStudents++;
+      }
+    }
 
     return Column(
       children: [
@@ -316,7 +325,7 @@ class _TeacherProgressScreenState extends State<TeacherProgressScreen> {
                   const SizedBox(width: 12),
                   _TeacherStatCard(
                     label: 'Avg Progress',
-                    value: '${avgProgress.round()}%',
+                    value: '${avgCompletion.round()}%',
                     icon: Icons.trending_up_outlined,
                     color: Colors.white,
                   ),
@@ -419,23 +428,24 @@ class _StudentProgressTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final studentName = (student['student_name'] ?? 'Unknown').toString();
     final studentEmail = (student['student_email'] ?? '').toString();
-    final progressPercent = (student['progress_percent'] as num?)?.toDouble() ?? 0.0;
+    final progressPercent = (student['completion_percentage'] as num?)?.toDouble() ?? 0.0;
     final completedLessons = (student['completed_lessons'] as num?)?.toInt() ?? 0;
     final totalLessons = (student['total_lessons'] as num?)?.toInt() ?? 0;
-    final status = (student['status'] ?? 'not_started').toString();
-    final lastActivity = student['last_activity'] as String?;
+    final enrollmentStatus = (student['enrollment_status'] ?? 'pending').toString();
 
     Color statusColor;
     String statusText;
     IconData statusIcon;
 
-    switch (status) {
+    switch (enrollmentStatus) {
       case 'completed':
         statusColor = AppColors.emerald;
         statusText = 'Completed';
         statusIcon = Icons.check_circle;
         break;
       case 'in_progress':
+      case 'approved':
+      case 'enrolled':
         statusColor = AppColors.gold;
         statusText = 'In Progress';
         statusIcon = Icons.play_circle;
@@ -547,13 +557,22 @@ class _StudentProgressTile extends StatelessWidget {
                 '$completedLessons of $totalLessons lessons',
                 style: const TextStyle(fontSize: 12, color: AppColors.muted),
               ),
-              if (lastActivity != null && lastActivity.isNotEmpty) ...[
+              if (enrollmentStatus != 'pending') ...[
                 const SizedBox(width: 16),
-                const Icon(Icons.access_time, size: 12, color: AppColors.muted),
-                const SizedBox(width: 4),
-                Text(
-                  'Last: $lastActivity',
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    enrollmentStatus.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: statusColor,
+                    ),
+                  ),
                 ),
               ],
             ],

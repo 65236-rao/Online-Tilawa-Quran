@@ -43,7 +43,8 @@ Course courseFromMap(Map<String, dynamic> m) {
     objectives: (m['objectives'] ?? '').toString(),
     imageUrl: (m['imageUrl'] ?? '').toString(),
     instructorBio: (m['instructorBio'] ?? '').toString(),
-    students: (m['studentCount'] as num?)?.toInt() ?? 0,
+    // API doesn't return studentCount; use 0 as safe default
+    students: 0,
     icon: iconForCategory(category),
     lessons: const [],
   );

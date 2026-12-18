@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_brand.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/brand_mark.dart';
 
 import '../../services/api/api_auth_service.dart';
@@ -9,12 +10,6 @@ import '../../services/api/api_attendance_service.dart';
 import '../../services/api/api_assignment_service.dart';
 import '../../services/api/api_quiz_service.dart';
 import 'teacher_course_manager_screen.dart';
-
-const Color teacherGreen = Color(0xFF123D32);
-const Color teacherCream = Color(0xFFF7F3E9);
-const Color teacherGold = Color(0xFFC5A66B);
-const Color teacherText = Color(0xFF24342E);
-const Color teacherMuted = Color(0xFF78857E);
 
 class TeacherDashboardScreen extends StatefulWidget {
   const TeacherDashboardScreen({super.key});
@@ -173,7 +168,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFEAE6DA)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         children: [
@@ -189,7 +184,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                         child: Text(
                           '${rows[i]['name']}',
                           style: const TextStyle(
-                            color: teacherText,
+                            color: AppColors.ink,
                             fontWeight: FontWeight.bold,
                             fontSize: 13,
                           ),
@@ -198,7 +193,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                       Text(
                         '${(((rows[i]['progress'] as num?) ?? 0) * 100).round()}%',
                         style: const TextStyle(
-                          color: teacherGreen,
+                          color: AppColors.emerald,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -207,7 +202,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   const SizedBox(height: 2),
                   Text(
                     '${rows[i]['course']}',
-                    style: const TextStyle(color: teacherMuted, fontSize: 11),
+                    style: const TextStyle(color: AppColors.muted, fontSize: 11),
                   ),
                   const SizedBox(height: 6),
                   ClipRRect(
@@ -218,8 +213,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                           .clamp(0.0, 1.0)
                           .toDouble(),
                       minHeight: 8,
-                      color: teacherGreen,
-                      backgroundColor: const Color(0xFFEAE6DA),
+                      color: AppColors.emerald,
+                      backgroundColor: AppColors.border,
                     ),
                   ),
                 ],
@@ -234,14 +229,14 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     padding: const EdgeInsets.symmetric(vertical: 8),
     child: Text(
       text,
-      style: const TextStyle(color: teacherMuted, fontSize: 13),
+      style: const TextStyle(color: AppColors.muted, fontSize: 13),
     ),
   );
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: teacherCream,
+      backgroundColor: AppColors.ivory,
       body: SafeArea(
         child: _loading
             ? const Center(child: CircularProgressIndicator())
@@ -336,7 +331,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
               Text(
                 AppBrand.academyUpper,
                 style: TextStyle(
-                  color: teacherGreen,
+                  color: AppColors.emerald,
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.1,
@@ -345,7 +340,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
               SizedBox(height: 3),
               Text(
                 'Teacher Portal',
-                style: TextStyle(color: teacherMuted, fontSize: 12),
+                style: TextStyle(color: AppColors.muted, fontSize: 12),
               ),
             ],
           ),
@@ -359,13 +354,13 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           },
           icon: const Icon(
             Icons.notifications_none_rounded,
-            color: teacherGreen,
+            color: AppColors.emerald,
             size: 28,
           ),
         ),
         CircleAvatar(
-          backgroundColor: teacherGreen.withValues(alpha: 0.12),
-          child: const Icon(Icons.person_outline_rounded, color: teacherGreen),
+          backgroundColor: AppColors.emerald.withValues(alpha: 0.12),
+          child: const Icon(Icons.person_outline_rounded, color: AppColors.emerald),
         ),
       ],
     );
@@ -376,11 +371,11 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: teacherGreen,
+        color: AppColors.emerald,
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: teacherGreen.withValues(alpha: 0.12),
+            color: AppColors.emerald.withValues(alpha: 0.12),
             blurRadius: 18,
             offset: const Offset(0, 8),
           ),
@@ -412,7 +407,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 child: const Text(
                   'TEACHER DASHBOARD',
                   style: TextStyle(
-                    color: Color(0xFFE9D19A),
+                    color: AppColors.goldSoft,
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 1.2,
@@ -434,10 +429,10 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Every lesson is an opportunity to inspire a love for the Quran.',
                 style: TextStyle(
-                  color: Color(0xFFE5EDE7),
+                  color: AppColors.emerald.withValues(alpha: 0.1),
                   fontSize: 13,
                   height: 1.6,
                 ),
@@ -447,7 +442,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 children: [
                   const Icon(
                     Icons.calendar_today_outlined,
-                    color: teacherGold,
+                    color: AppColors.gold,
                     size: 17,
                   ),
                   const SizedBox(width: 8),
@@ -479,28 +474,28 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             value: '$_students',
             detail: 'Enrolled learners',
             icon: Icons.groups_2_outlined,
-            color: teacherGreen,
+            color: AppColors.emerald,
           ),
           _StatData(
             title: 'Active Courses',
             value: '$_courses',
             detail: 'Currently teaching',
             icon: Icons.menu_book_rounded,
-            color: const Color(0xFFB48627),
+            color: AppColors.gold,
           ),
           _StatData(
             title: 'Assignments',
             value: '$_pending',
             detail: 'Awaiting review',
             icon: Icons.assignment_outlined,
-            color: const Color(0xFF5274A0),
+            color: AppColors.secondaryGreen,
           ),
           _StatData(
             title: 'Quizzes',
             value: '$_quizzes',
             detail: 'Created by you',
             icon: Icons.quiz_outlined,
-            color: const Color(0xFF8B6850),
+            color: AppColors.goldSoft,
           ),
         ];
 
@@ -531,7 +526,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFEAE6DA)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Row(
         children: [
@@ -539,10 +534,10 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             width: 48,
             height: 48,
             decoration: BoxDecoration(
-              color: const Color(0xFFF0F3EB),
+              color: AppColors.paleYellow,
               borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(icon, color: teacherGreen, size: 25),
+            child: Icon(icon, color: AppColors.emerald, size: 25),
           ),
           const SizedBox(width: 13),
           Expanded(
@@ -552,7 +547,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 Text(
                   item['title']!,
                   style: const TextStyle(
-                    color: teacherText,
+                    color: AppColors.ink,
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
                   ),
@@ -560,13 +555,13 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 const SizedBox(height: 6),
                 Text(
                   item['time']!,
-                  style: const TextStyle(color: teacherMuted, fontSize: 12),
+                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
                 ),
                 const SizedBox(height: 5),
                 Text(
                   item['students']!,
                   style: const TextStyle(
-                    color: teacherGreen,
+                    color: AppColors.emerald,
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
@@ -576,7 +571,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: teacherGreen,
+              backgroundColor: AppColors.emerald,
               foregroundColor: Colors.white,
               minimumSize: const Size(0, 38),
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -602,7 +597,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFEAE6DA)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         children: _activities.asMap().entries.map((entry) {
@@ -624,10 +619,10 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF0F3EB),
+                    color: AppColors.paleYellow,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Icon(icon, color: teacherGreen, size: 21),
+                  child: Icon(icon, color: AppColors.emerald, size: 21),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -637,7 +632,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                       Text(
                         item['title']!,
                         style: const TextStyle(
-                          color: teacherText,
+                          color: AppColors.ink,
                           fontWeight: FontWeight.bold,
                           fontSize: 13,
                         ),
@@ -646,7 +641,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                       Text(
                         item['subtitle']!,
                         style: const TextStyle(
-                          color: teacherMuted,
+                          color: AppColors.muted,
                           fontSize: 12,
                           height: 1.4,
                         ),
@@ -655,7 +650,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                       Text(
                         item['time']!,
                         style: const TextStyle(
-                          color: teacherGold,
+                          color: AppColors.gold,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
@@ -677,7 +672,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         padding: EdgeInsets.symmetric(vertical: 8),
         child: Text(
           'Made with care for Quran education',
-          style: TextStyle(color: teacherMuted, fontSize: 11),
+          style: TextStyle(color: AppColors.muted, fontSize: 11),
         ),
       ),
     );
@@ -718,7 +713,7 @@ class _SectionHeading extends StatelessWidget {
         Text(
           title,
           style: const TextStyle(
-            color: teacherGreen,
+            color: AppColors.emerald,
             fontSize: 19,
             fontWeight: FontWeight.bold,
           ),
@@ -726,7 +721,7 @@ class _SectionHeading extends StatelessWidget {
         const SizedBox(height: 5),
         Text(
           subtitle,
-          style: const TextStyle(color: teacherMuted, fontSize: 12),
+          style: const TextStyle(color: AppColors.muted, fontSize: 12),
         ),
       ],
     );
@@ -761,7 +756,7 @@ class _StatisticsCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFEAE6DA)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -779,7 +774,7 @@ class _StatisticsCard extends StatelessWidget {
           Text(
             data.value,
             style: const TextStyle(
-              color: teacherGreen,
+              color: AppColors.emerald,
               fontSize: 27,
               fontWeight: FontWeight.bold,
             ),
@@ -788,7 +783,7 @@ class _StatisticsCard extends StatelessWidget {
           Text(
             data.title,
             style: const TextStyle(
-              color: teacherText,
+              color: AppColors.ink,
               fontSize: 12,
               fontWeight: FontWeight.bold,
             ),
@@ -796,7 +791,7 @@ class _StatisticsCard extends StatelessWidget {
           const SizedBox(height: 5),
           Text(
             data.detail,
-            style: const TextStyle(color: teacherMuted, fontSize: 10),
+            style: const TextStyle(color: AppColors.muted, fontSize: 10),
           ),
         ],
       ),

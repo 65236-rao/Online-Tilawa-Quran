@@ -112,7 +112,6 @@ class _StudentProgressScreenState extends State<StudentProgressScreen> {
 
   Widget _buildProgressView() {
     final courses = _progressData?['courses'] as List<dynamic>? ?? [];
-    final overallStats = _progressData?['overall'] as Map<String, dynamic>?;
 
     if (courses.isEmpty) {
       return Center(
@@ -139,13 +138,37 @@ class _StudentProgressScreenState extends State<StudentProgressScreen> {
       );
     }
 
+    // Compute overall stats from courses data
+    int totalLessons = 0;
+    int completedLessons = 0;
+    int totalCourses = courses.length;
+    int completedCourses = 0;
+
+    for (final course in courses) {
+      final lessons = (course['lessons'] as List<dynamic>?) ?? [];
+      totalLessons += lessons.length;
+      for (final lesson in lessons) {
+        if ((lesson['status'] ?? 'not_started') == 'completed') {
+          completedLessons++;
+        }
+      }
+      // Check if all lessons in this course are completed
+      final courseCompleted = lessons.isNotEmpty && lessons.every((l) => (l['status'] ?? 'not_started') == 'completed');
+      if (courseCompleted) completedCourses++;
+    }
+
     return RefreshIndicator(
       onRefresh: _loadProgress,
       color: AppColors.emerald,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
-          if (overallStats != null) _buildOverallStats(overallStats),
+          _buildOverallStats({
+            'total_courses': totalCourses,
+            'completed_courses': completedCourses,
+            'total_lessons': totalLessons,
+            'completed_lessons': completedLessons,
+          }),
           const SizedBox(height: 24),
           const Text(
             'Course Progress',
@@ -288,13 +311,41 @@ class _CourseProgressCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final courseId = (course['course_id'] as num).toInt();
     final courseTitle = (course['course_title'] ?? 'Unknown Course').toString();
-    final progressPercent = (course['progress_percent'] as num?)?.toDouble() ?? 0.0;
-    final completedLessons = (course['completed_lessons'] as num?)?.toInt() ?? 0;
-    final totalLessons = (course['total_lessons'] as num?)?.toInt() ?? 0;
-    final nextLesson = course['next_lesson'] as Map<String, dynamic>?;
-    final status = (course['status'] ?? 'in_progress').toString();
+    final lessons = (course['lessons'] as List<dynamic>?) ?? [];
+
+    int completedLessons = 0;
+    int inProgressLessons = 0;
+    Map<String, dynamic>? nextLesson;
+
+    for (final lesson in lessons) {
+      final status = (lesson['status'] ?? 'not_started').toString();
+      if (status == 'completed') {
+        completedLessons++;
+      } else if (status == 'in_progress') {
+        inProgressLessons++;
+        // First in_progress lesson is the next one
+        if (nextLesson == null) {
+          nextLesson = lesson as Map<String, dynamic>;
+        }
+      } else if (nextLesson == null && status == 'not_started') {
+        nextLesson = lesson as Map<String, dynamic>;
+      }
+    }
+
+    final totalLessons = lessons.length;
+    final progressPercent = totalLessons > 0 ? (completedLessons / totalLessons * 100) : 0.0;
+
+    String status;
+    if (totalLessons == 0) {
+      status = 'not_started';
+    } else if (completedLessons == totalLessons) {
+      status = 'completed';
+    } else if (inProgressLessons > 0 || completedLessons > 0) {
+      status = 'in_progress';
+    } else {
+      status = 'not_started';
+    }
 
     Color statusColor;
     String statusText;
@@ -441,7 +492,7 @@ class _CourseProgressCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          (nextLesson['title'] ?? '').toString(),
+                          (nextLesson['lesson_title'] ?? '').toString(),
                           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.ink),
                         ),
                         const SizedBox(height: 12),
@@ -451,7 +502,7 @@ class _CourseProgressCard extends StatelessWidget {
                             onPressed: () => Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => StudentLessonDetailScreen(lesson: nextLesson),
+                                builder: (_) => StudentLessonDetailScreen(lesson: nextLesson!),
                               ),
                             ),
                             icon: const Icon(Icons.arrow_forward, size: 18),
