@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../theme/app_brand.dart';
+import '../../widgets/tilawa_ui.dart';
+
 import '../../services/api/api_teacher_course_service.dart';
 import '../../services/api/api_assignment_service.dart';
+import '../../services/firebase/fb.dart';
 import 'teacher_assignment_manager_screen.dart';
 
 const Color _green = Color(0xFF123D32);
@@ -44,14 +46,20 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
         try {
           final assignments =
               await ApiAssignmentService.instance.getForCourse(cid);
+          final enrolled = (await Fb.where('enrollments', 'course_id', cid))
+              .where((e) => e['status'] == 'approved')
+              .length;
           for (final a in assignments) {
+            final subs = await ApiAssignmentService.instance
+                .getSubmissions(Fb.toInt(a['id']));
             all.add({
               'id': a['id'],
               'title': (a['title'] ?? '').toString(),
               'course': (c['title'] ?? '').toString(),
               'dueDate': (a['due_date'] ?? '').toString(),
-              'students': 0,
-              'status': (a['status'] ?? 'Pending').toString(),
+              'students': enrolled,
+              'submissions': subs.length,
+              'status': subs.isNotEmpty ? 'Submitted' : 'Pending',
               'icon': Icons.assignment_rounded,
             });
           }
@@ -187,33 +195,21 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
             constraints: const BoxConstraints(maxWidth: 900),
             child: Column(
               children: [
-                _buildHeader(),
+                TPageHeader(
+                  'Assignments',
+                  subtitle: 'Review work and track submissions.',
+                  showBack: Navigator.of(context).canPop(),
+                ),
                 Expanded(
                   child: _loading
                       ? const Center(child: CircularProgressIndicator())
                       : _loadError != null
                       ? _buildLoadError()
                       : SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildWelcomeCard(),
-                        const SizedBox(height: 24),
-                        const Text(
-                          'Assignments',
-                          style: TextStyle(
-                            color: _green,
-                            fontSize: 23,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Create a clear learning path for every student.',
-                          style: TextStyle(color: _muted, fontSize: 13),
-                        ),
-                        const SizedBox(height: 20),
                         _buildSummaryCards(),
                         const SizedBox(height: 24),
                         _buildFilter(),
@@ -232,128 +228,6 @@ class _TeacherAssignmentsScreenState extends State<TeacherAssignmentsScreen> {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: Color(0xFFE9E8DF))),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () => Navigator.of(context).maybePop(),
-            tooltip: 'Back',
-          ),
-          Container(
-            height: 44,
-            width: 44,
-            decoration: BoxDecoration(
-              color: _green,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(
-              Icons.menu_book_rounded,
-              color: Colors.white,
-              size: 25,
-            ),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppBrand.academy,
-                  style: TextStyle(
-                    color: _green,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 17,
-                  ),
-                ),
-                SizedBox(height: 3),
-                Text(
-                  'TEACHER PORTAL',
-                  style: TextStyle(
-                    color: _muted,
-                    fontSize: 10,
-                    letterSpacing: 1.4,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-            decoration: BoxDecoration(
-              color: _cream,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Text(
-              'ASSIGNMENTS',
-              style: TextStyle(
-                color: _green,
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWelcomeCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: _green,
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Learning through practice',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 19,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Review tasks and track assignment progress.',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.82),
-                    fontSize: 13,
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Container(
-            height: 58,
-            width: 58,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: const Icon(Icons.assignment_rounded, color: _gold, size: 31),
-          ),
-        ],
       ),
     );
   }

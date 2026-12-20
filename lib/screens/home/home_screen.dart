@@ -1,29 +1,44 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/quran_models.dart';
 import '../../services/quran_repository.dart';
 import '../../services/user_state_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/ornaments.dart';
-import '../../theme/brand_mark.dart';
-import '../about/quran_sources_screen.dart';
+import '../../widgets/notifications_sheet.dart';
+import '../../widgets/tilawa_ui.dart';
+import 'student_dashboard.dart';
 import '../quran/bookmarks_screen.dart';
 import '../quran/surah_reader_screen.dart';
 import '../student/student_assignments_screen.dart';
 import '../student/student_enrollments_screen.dart';
 import '../student/student_my_courses_screen.dart';
+import '../student/student_progress_screen.dart';
 import '../student/student_quizzes_screen.dart';
+import '../student/student_results_screen.dart';
+
+/// Bumped whenever a page pushed from Home is closed, so the learning
+/// stats card reloads with fresh progress.
+final ValueNotifier<int> _learningRefresh = ValueNotifier<int>(0);
 
 /// Screen 4: Home dashboard.
 class HomeScreen extends StatelessWidget {
   /// Switches the bottom navigation to the Quran / Courses tab.
   final VoidCallback? onOpenQuranTab;
   final VoidCallback? onOpenCoursesTab;
+  final VoidCallback? onOpenResultsTab;
 
-  const HomeScreen({super.key, this.onOpenQuranTab, this.onOpenCoursesTab});
+  const HomeScreen({
+    super.key,
+    this.onOpenQuranTab,
+    this.onOpenCoursesTab,
+    this.onOpenResultsTab,
+  });
 
-  void _push(BuildContext context, Widget page) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  void _push(BuildContext context, Widget page) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => page))
+      .then((_) => _learningRefresh.value++);
 
   Future<void> _openSurah(
     BuildContext context,
@@ -51,29 +66,7 @@ class HomeScreen extends StatelessWidget {
   }
 
   void _notifications(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.ivory,
-      builder: (_) => const Padding(
-        padding: EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.notifications_none, size: 40, color: AppColors.emerald),
-            SizedBox(height: 10),
-            Text(
-              'You are all caught up',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-            SizedBox(height: 4),
-            Text(
-              'New assignments and class updates will appear here.',
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
+    showNotificationsSheet(context);
   }
 
   @override
@@ -94,71 +87,38 @@ class HomeScreen extends StatelessWidget {
                   children: [
                     _header(context),
                     const SizedBox(height: 18),
+                    StudentDashboard(
+                      refresh: _learningRefresh,
+                      onOpenCourses: () =>
+                          _push(context, const StudentMyCoursesScreen()),
+                      onOpenResults: onOpenResultsTab ??
+                          () => _push(context, const StudentResultsScreen()),
+                      onOpenAssignments: () =>
+                          _push(context, const StudentAssignmentsScreen()),
+                      onOpenCourse: (_) =>
+                          _push(context, const StudentMyCoursesScreen()),
+                    ),
+                    const SizedBox(height: 20),
+                    const TSectionTitle('Your Quran'),
                     _ContinueReadingCard(
                       onResume: (s, v) => _openSurah(context, s, v),
                     ),
-                    const SizedBox(height: 14),
-                    _DailyAyahCard(onOpen: (s, v) => _openSurah(context, s, v)),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'Quick Access',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
                     const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        _QuickTile(
-                          icon: Icons.menu_book_rounded,
-                          label: 'Quran',
-                          onTap: onOpenQuranTab,
-                        ),
-                        _QuickTile(
-                          icon: Icons.bookmark_rounded,
-                          label: 'Bookmarks',
-                          onTap: () => _push(context, const BookmarksScreen()),
-                        ),
-                        _QuickTile(
-                          icon: Icons.insights_rounded,
-                          label: 'Progress',
-                          onTap: () =>
-                              _push(context, const StudentMyCoursesScreen()),
-                        ),
-                        _QuickTile(
-                          icon: Icons.school_rounded,
-                          label: 'Courses',
-                          onTap: onOpenCoursesTab,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 22),
-                    _dailyGoal(state),
-                    if (state.readToday > 0) ...[
-                      const SizedBox(height: 12),
-                      _TodayActivityCard(
-                        ayahsRead: state.readToday,
-                        lastSurah: state.lastSurah,
-                      ),
-                    ],
-                    const SizedBox(height: 24),
-                    const Text(
-                      'Learning',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
+                    _DailyAyahCard(onOpen: (s, v) => _openSurah(context, s, v)),
+                    const SizedBox(height: 20),
+                    const TSectionTitle('More'),
                     _HomeTile(
                       icon: Icons.assignment_outlined,
                       title: 'My assignments',
                       subtitle: 'See homework, submit work and view grades',
                       onTap: () =>
                           _push(context, const StudentAssignmentsScreen()),
+                    ),
+                    _HomeTile(
+                      icon: Icons.quiz_outlined,
+                      title: 'Quizzes',
+                      subtitle: 'Test yourself on your courses',
+                      onTap: () => _push(context, const StudentQuizzesScreen()),
                     ),
                     _HomeTile(
                       icon: Icons.assignment_turned_in_outlined,
@@ -168,16 +128,17 @@ class HomeScreen extends StatelessWidget {
                           _push(context, const StudentEnrollmentsScreen()),
                     ),
                     _HomeTile(
-                      icon: Icons.quiz_outlined,
-                      title: 'Quizzes',
-                      subtitle: 'Test yourself on your courses',
-                      onTap: () => _push(context, const StudentQuizzesScreen()),
+                      icon: Icons.insights_rounded,
+                      title: 'My Progress',
+                      subtitle: 'Lesson progress and certificates',
+                      onTap: () =>
+                          _push(context, const StudentProgressScreen()),
                     ),
                     _HomeTile(
-                      icon: Icons.info_outline,
-                      title: 'Sources and licenses',
-                      subtitle: 'Where Quran text and translations come from',
-                      onTap: () => _push(context, const QuranSourcesScreen()),
+                      icon: Icons.bookmark_rounded,
+                      title: 'Bookmarks',
+                      subtitle: 'Verses you saved to return to',
+                      onTap: () => _push(context, const BookmarksScreen()),
                     ),
                   ],
                 ),
@@ -190,114 +151,62 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _header(BuildContext context) {
-    final email = UserStateService.instance.rememberedEmail;
-    final name = email.isNotEmpty ? email.split('@')[0] : '';
-    return Row(
-      children: [
-        const TilawaBrandMark(size: 42),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Assalamu Alaikum',
-                style: TextStyle(color: AppColors.muted, fontSize: 14),
+    return FutureBuilder<SharedPreferences>(
+      future: SharedPreferences.getInstance(),
+      builder: (context, snap) {
+        var name = (snap.data?.getString('api_user_name') ?? '').trim();
+        if (name.isEmpty) {
+          final email = UserStateService.instance.rememberedEmail;
+          name = email.isNotEmpty ? email.split('@')[0] : 'Welcome';
+        }
+        return Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Assalamu Alaikum,',
+                    style: TextStyle(color: AppColors.muted, fontSize: 13),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.ink,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                name.isEmpty ? 'Welcome' : name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: AppColors.ink,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
+            ),
+            Material(
+              color: AppColors.paleGreen,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => _notifications(context),
+                child: const SizedBox(
+                  width: 42,
+                  height: 42,
+                  child: Icon(
+                    Icons.notifications_rounded,
+                    color: AppColors.emerald,
+                    size: 20,
+                    semanticLabel: 'Notifications',
+                  ),
                 ),
               ),
-            ],
-          ),
-        ),
-        IconButton(
-          tooltip: 'Notifications',
-          onPressed: () => _notifications(context),
-          icon: const Icon(
-            Icons.notifications_none_rounded,
-            color: AppColors.emerald,
-            size: 28,
-          ),
-        ),
-      ],
+            ),
+          ],
+        );
+      },
     );
   }
 
-  Widget _dailyGoal(UserStateService state) {
-    const goal = UserStateService.dailyGoal;
-    final done = state.readToday;
-    final value = (done / goal).clamp(0.0, 1.0).toDouble();
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.ivoryLight,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Daily Goal',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Read $goal Ayahs today',
-                  style: const TextStyle(color: AppColors.muted),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: LinearProgressIndicator(
-                          value: value,
-                          minHeight: 9,
-                          color: AppColors.emerald,
-                          backgroundColor: AppColors.border,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      '${done > goal ? goal : done} / $goal',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 14),
-          Icon(
-            Icons.emoji_events_rounded,
-            size: 52,
-            color: value >= 1 ? AppColors.gold : AppColors.goldSoft,
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _DailyAyahCard extends StatelessWidget {
@@ -436,40 +345,6 @@ class _DailyAyahCard extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _TodayActivityCard extends StatelessWidget {
-  final int ayahsRead;
-  final int? lastSurah;
-
-  const _TodayActivityCard({required this.ayahsRead, required this.lastSurah});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: AppColors.paleYellow.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.auto_stories_outlined, color: AppColors.emerald),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              '$ayahsRead ayahs read today${lastSurah == null ? '' : ' • Last opened Surah $lastSurah'}',
-              style: const TextStyle(
-                color: AppColors.ink,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -663,58 +538,6 @@ class _ContinueReadingCard extends StatelessWidget {
   }
 }
 
-class _QuickTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-  const _QuickTile({required this.icon, required this.label, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            decoration: BoxDecoration(
-              color: AppColors.ivoryLight,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Column(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: const BoxDecoration(
-                    color: AppColors.emerald,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(icon, color: AppColors.gold, size: 24),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _HomeTile extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -730,14 +553,41 @@ class _HomeTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: ListTile(
-        leading: Icon(icon, color: AppColors.emerald),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text(subtitle),
-        trailing: const Icon(Icons.chevron_right),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TCard(
         onTap: onTap,
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            TIconBox(icon),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: AppColors.ink,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, color: AppColors.muted),
+          ],
+        ),
       ),
     );
   }

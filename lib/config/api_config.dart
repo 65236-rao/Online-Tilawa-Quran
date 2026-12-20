@@ -5,20 +5,20 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 // All API calls go through this single source of truth.
 // No hardcoded URLs anywhere else in the application.
 //
-// Android Emulator:  http://10.0.2.2/tilawa-api
-// Flutter Web:       http://localhost/tilawa-api
-// Physical device:   http://<YOUR_COMPUTER_LAN_IP>/tilawa-api
+// Android (emulator & physical device): http://<PC_LAN_IP>/tilawa-api
 //                    (e.g. http://192.168.1.42/tilawa-api)
+// Flutter Web:       http://localhost/tilawa-api
 class ApiConfig {
-  // Change this to your computer's LAN IP for physical device testing.
-  static const String _lanIp = 'localhost';
+  // PC LAN IP — the phone reaches the XAMPP API through this address.
+  // (Emulator can also reach the host via this IP.)
+  static const String _lanIp = '192.168.100.42';
 
   static String get baseUrl {
     if (kIsWeb) {
       return 'http://localhost/tilawa-api';
     }
     if (Platform.isAndroid) {
-      return 'http://10.0.2.2/tilawa-api';
+      return 'http://$_lanIp/tilawa-api';
     }
     // iOS, Windows, Linux, macOS
     return 'http://$_lanIp/tilawa-api';

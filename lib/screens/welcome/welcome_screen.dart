@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../theme/app_brand.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/brand_mark.dart';
 import '../auth/auth_screen.dart';
@@ -145,15 +144,6 @@ class WelcomeScreen extends StatelessWidget {
                               ),
                               child: const Text(
                                 'Already have an account? Sign in',
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              AppBrand.tagline,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.5),
-                                fontSize: 12,
-                                letterSpacing: 1.4,
                               ),
                             ),
                           ],

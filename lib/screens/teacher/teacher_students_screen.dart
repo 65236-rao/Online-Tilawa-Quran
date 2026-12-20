@@ -234,7 +234,8 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
     final averageProgress =
         _students.fold<double>(
           0,
-          (sum, student) => sum + (student['progress'] as double),
+          (sum, student) =>
+              sum + ((student['progress'] as num?)?.toDouble() ?? 0.0),
         ) /
         (_students.isEmpty ? 1 : _students.length);
 
@@ -348,7 +349,7 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
   }
 
   Widget _buildStudentCard(Map<String, dynamic> student) {
-    final progress = student['progress'] as double;
+    final progress = (student['progress'] as num?)?.toDouble() ?? 0.0;
     final name = student['name'] as String;
     final course = student['course'] as String;
     final initials = name.split(' ').map((part) => part[0]).take(2).join();
@@ -518,7 +519,7 @@ class _TeacherStudentsScreenState extends State<TeacherStudentsScreen> {
   );
 
   void _showStudentDetails(Map<String, dynamic> student) {
-    final progress = student['progress'] as double;
+    final progress = (student['progress'] as num?)?.toDouble() ?? 0.0;
 
     showDialog<void>(
       context: context,

@@ -252,7 +252,11 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                   child: Text(
                     surah.transliteration,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 19),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 19,
+                      color: AppColors.ink,
+                    ),
                   ),
                 ),
                 const Icon(Icons.keyboard_arrow_down),
@@ -328,7 +332,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 880),
                 child: index == 0
-                    ? _SurahHeader(surah: surah)
+                    ? _SurahHeader(surah: surah, state: _state)
                     : _VerseTile(
                         surah: surah,
                         verse: surah.verses[index - 1],
@@ -366,91 +370,90 @@ class _PlayerBar extends StatelessWidget {
         final mine = r.surah == surah.number && r.verse != null;
         final verse = mine ? r.verse! : currentVerse().clamp(1, total).toInt();
         final playing = mine && r.playing;
+        final reciter = r.reciter.name.split(' ').length > 2
+            ? r.reciter.name.split(' ').first
+            : r.reciter.name;
+        final shortName = r.reciter.name.contains('Alafasy')
+            ? 'Mishary Alafasy'
+            : reciter;
 
         void playVerse(int v) =>
             r.toggleVerse(surah.number, v.clamp(1, total).toInt(), total);
 
-        return Material(
-          color: Theme.of(context).colorScheme.surface,
-          elevation: 8,
+        return Container(
+          color: AppColors.emeraldDark,
           child: SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+              padding: const EdgeInsets.fromLTRB(18, 14, 8, 14),
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      Text(
-                        'Ayah $verse',
-                        style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  Material(
+                    color: AppColors.gold,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => playVerse(verse),
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Icon(
+                          r.loading && mine
+                              ? Icons.hourglass_top
+                              : playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          color: AppColors.emeraldDark,
+                          size: 26,
+                          semanticLabel: playing ? 'Pause' : 'Play',
+                        ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$shortName • Verse $verse',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
                           child: LinearProgressIndicator(
                             value: total == 0 ? 0 : verse / total,
-                            minHeight: 5,
-                            color: AppColors.emerald,
-                            backgroundColor: AppColors.border,
+                            minHeight: 3,
+                            color: AppColors.gold,
+                            backgroundColor: Colors.white,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '$total',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton(
-                        tooltip: 'Previous verse',
-                        iconSize: 30,
-                        color: AppColors.emerald,
-                        icon: const Icon(Icons.skip_previous_rounded),
-                        onPressed: verse > 1
-                            ? () => playVerse(verse - 1)
-                            : null,
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        decoration: const BoxDecoration(
-                          color: AppColors.emerald,
-                          shape: BoxShape.circle,
-                        ),
-                        child: IconButton(
-                          tooltip: playing ? 'Pause' : 'Play',
-                          iconSize: 34,
-                          color: Colors.white,
-                          icon: Icon(
-                            r.loading && mine
-                                ? Icons.hourglass_top
-                                : playing
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                          ),
-                          onPressed: () => playVerse(verse),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        tooltip: 'Next verse',
-                        iconSize: 30,
-                        color: AppColors.emerald,
-                        icon: const Icon(Icons.skip_next_rounded),
-                        onPressed: verse < total
-                            ? () => playVerse(verse + 1)
-                            : null,
-                      ),
-                    ],
+                  IconButton(
+                    tooltip: 'Previous verse',
+                    color: Colors.white,
+                    disabledColor: Colors.white24,
+                    icon: const Icon(Icons.skip_previous_rounded),
+                    onPressed: verse > 1 ? () => playVerse(verse - 1) : null,
+                  ),
+                  IconButton(
+                    tooltip: 'Next verse',
+                    color: Colors.white,
+                    disabledColor: Colors.white24,
+                    icon: const Icon(Icons.skip_next_rounded),
+                    onPressed: verse < total
+                        ? () => playVerse(verse + 1)
+                        : null,
                   ),
                 ],
               ),
@@ -464,59 +467,137 @@ class _PlayerBar extends StatelessWidget {
 
 class _SurahHeader extends StatelessWidget {
   final Surah surah;
-  const _SurahHeader({required this.surah});
+  final UserStateService state;
+  const _SurahHeader({required this.surah, required this.state});
+
+  Widget _toggle(
+    String label,
+    bool on,
+    VoidCallback? onTap, {
+    bool urdu = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(right: 8),
+    child: Material(
+      color: on ? AppColors.paleGreen : Colors.white,
+      shape: StadiumBorder(
+        side: BorderSide(color: on ? AppColors.paleGreen : AppColors.border),
+      ),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (on) ...[
+                const Icon(Icons.check, size: 14, color: AppColors.emerald),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  color: on ? AppColors.emerald : AppColors.muted,
+                  fontSize: urdu ? 13 : 12,
+                  fontFamily: urdu ? 'NotoNastaliqUrdu' : null,
+                  height: urdu ? 1.2 : null,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     // Surah 1 includes the Bismillah as its first verse, and Surah 9 has
     // none, so the separate Bismillah line is shown for the other 112.
     final showBismillah = surah.number != 1 && surah.number != 9;
-    final bismillah = QuranRepository.instance.bismillah;
+    final bismillah =
+        QuranRepository.instance.bismillah ??
+        (surah.number == 1 ? surah.verses.first.arabic : null);
 
-    return Container(
-      margin: const EdgeInsets.all(12),
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.emerald,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.gold, width: 1.4),
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            surah.arabicName,
-            style: const TextStyle(
-              fontFamily: 'AmiriQuran',
-              fontSize: 36,
-              color: AppColors.goldSoft,
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+            decoration: BoxDecoration(
+              color: AppColors.emerald,
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: Column(
+              children: [
+                Text(
+                  surah.arabicName,
+                  style: const TextStyle(
+                    fontFamily: 'AmiriQuran',
+                    fontSize: 30,
+                    color: AppColors.gold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  surah.englishMeaning,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${surah.revelationLabel} • ${surah.totalVerses} verses'
+                      .toUpperCase(),
+                  style: const TextStyle(
+                    color: AppColors.goldSoft,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                if ((showBismillah || surah.number == 1) &&
+                    bismillah != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    bismillah,
+                    textAlign: TextAlign.center,
+                    textDirection: TextDirection.rtl,
+                    style: const TextStyle(
+                      fontFamily: 'AmiriQuran',
+                      fontSize: 24,
+                      height: 1.9,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            '${surah.transliteration} • ${surah.englishMeaning}',
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-            ),
-          ),
-          Text(
-            '${surah.revelationLabel} • ${surah.totalVerses} verses',
-            style: TextStyle(color: Colors.white.withValues(alpha: 0.85)),
-          ),
-          if (showBismillah && bismillah != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              bismillah,
-              textAlign: TextAlign.center,
-              textDirection: TextDirection.rtl,
-              style: const TextStyle(
-                fontFamily: 'AmiriQuran',
-                fontSize: 28,
-                height: 1.8,
-                color: Colors.white,
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _toggle('Arabic', true, null),
+              _toggle(
+                'English',
+                state.showEnglish,
+                () => state.setShowEnglish(!state.showEnglish),
               ),
-            ),
-          ],
+              _toggle(
+                'اردو',
+                state.showUrdu,
+                () => state.setShowUrdu(!state.showUrdu),
+                urdu: true,
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -534,172 +615,170 @@ class _VerseTile extends StatelessWidget {
     required this.state,
   });
 
-  Widget _translationBox(BuildContext context, String label, Widget text) =>
-      Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(top: 10, right: 6),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: AppColors.muted,
-              ),
-            ),
-            const SizedBox(height: 6),
-            text,
-          ],
-        ),
-      );
+  Future<void> _copy(BuildContext context) async {
+    final buffer = StringBuffer()
+      ..writeln(verse.arabic)
+      ..writeln();
+    if (state.showEnglish) buffer.writeln(verse.english);
+    if (state.showUrdu) buffer.writeln(verse.urdu);
+    buffer.write(
+      '— Quran ${surah.number}:${verse.number} (${surah.transliteration})',
+    );
+    await Clipboard.setData(ClipboardData(text: buffer.toString()));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        duration: Duration(seconds: 1),
+        content: Text('Verse copied'),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final bookmarked = state.isBookmarked(surah.number, verse.number);
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      padding: const EdgeInsets.fromLTRB(14, 10, 8, 12),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+    return ListenableBuilder(
+      listenable: RecitationService.instance,
+      builder: (context, _) {
+        final r = RecitationService.instance;
+        final active = r.isCurrent(surah.number, verse.number);
+        final IconData playIcon = !active
+            ? Icons.play_arrow_rounded
+            : r.loading
+            ? Icons.hourglass_top
+            : r.playing
+            ? Icons.pause_rounded
+            : Icons.play_arrow_rounded;
+
+        return Container(
+          margin: const EdgeInsets.fromLTRB(20, 6, 20, 6),
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: active ? AppColors.gold : AppColors.border,
+              width: active ? 1.4 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              StarBadge(label: '${verse.number}', size: 34),
-              Text(
-                '  ${surah.number}:${verse.number}',
-                style: const TextStyle(color: AppColors.muted),
-              ),
-              const Spacer(),
-              ListenableBuilder(
-                listenable: RecitationService.instance,
-                builder: (context, _) {
-                  final r = RecitationService.instance;
-                  final active = r.isCurrent(surah.number, verse.number);
-                  final IconData icon = !active
-                      ? Icons.play_circle_outline
-                      : r.loading
-                      ? Icons.hourglass_top
-                      : r.playing
-                      ? Icons.pause_circle_filled
-                      : Icons.play_circle_filled;
-                  return IconButton(
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.paleGreen,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      '${surah.number}:${verse.number}',
+                      style: const TextStyle(
+                        color: AppColors.emerald,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
                     tooltip: active && r.playing ? 'Pause' : 'Listen',
-                    color: active ? scheme.primary : null,
-                    icon: Icon(icon),
+                    visualDensity: VisualDensity.compact,
+                    color: active ? AppColors.gold : AppColors.emerald,
+                    icon: Icon(playIcon, size: 22),
                     onPressed: () => r.toggleVerse(
                       surah.number,
                       verse.number,
                       surah.verses.length,
                     ),
-                  );
-                },
-              ),
-              IconButton(
-                tooltip: bookmarked ? 'Remove bookmark' : 'Bookmark',
-                icon: Icon(bookmarked ? Icons.bookmark : Icons.bookmark_border),
-                onPressed: () {
-                  final added = state.toggleBookmark(
-                    surah.number,
-                    verse.number,
-                  );
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      duration: const Duration(seconds: 1),
-                      content: Text(
-                        added ? 'Bookmark added' : 'Bookmark removed',
-                      ),
+                  ),
+                  IconButton(
+                    tooltip: bookmarked ? 'Remove bookmark' : 'Bookmark',
+                    visualDensity: VisualDensity.compact,
+                    color: bookmarked ? AppColors.gold : AppColors.emerald,
+                    icon: Icon(
+                      bookmarked ? Icons.bookmark : Icons.bookmark_border,
+                      size: 20,
                     ),
-                  );
-                },
+                    onPressed: () {
+                      final added = state.toggleBookmark(
+                        surah.number,
+                        verse.number,
+                      );
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          duration: const Duration(seconds: 1),
+                          content: Text(
+                            added ? 'Bookmark added' : 'Bookmark removed',
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  IconButton(
+                    tooltip: 'Copy verse',
+                    visualDensity: VisualDensity.compact,
+                    color: AppColors.muted,
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    onPressed: () => _copy(context),
+                  ),
+                ],
               ),
-              IconButton(
-                tooltip: 'Copy verse',
-                icon: const Icon(Icons.copy_outlined),
-                onPressed: () async {
-                  final buffer = StringBuffer()
-                    ..writeln(verse.arabic)
-                    ..writeln();
-                  if (state.showEnglish) buffer.writeln(verse.english);
-                  if (state.showUrdu) buffer.writeln(verse.urdu);
-                  buffer.write(
-                    '— Quran ${surah.number}:${verse.number} '
-                    '(${surah.transliteration})',
-                  );
-                  await Clipboard.setData(
-                    ClipboardData(text: buffer.toString()),
-                  );
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      duration: Duration(seconds: 1),
-                      content: Text('Verse copied'),
+              const SizedBox(height: 4),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Text(
+                  verse.arabic,
+                  textAlign: TextAlign.right,
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(
+                    fontFamily: 'AmiriQuran',
+                    fontSize: state.arabicFontSize,
+                    height: 2.0,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+              if (state.showEnglish) ...[
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(
+                    verse.english,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      height: 1.45,
+                      color: AppColors.ink,
                     ),
-                  );
-                },
-              ),
+                  ),
+                ),
+              ],
+              if (state.showUrdu) ...[
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(
+                    verse.urdu,
+                    textAlign: TextAlign.right,
+                    textDirection: TextDirection.rtl,
+                    style: const TextStyle(
+                      fontFamily: 'NotoNastaliqUrdu',
+                      fontSize: 15,
+                      height: 2.1,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: Text(
-              verse.arabic,
-              textAlign: TextAlign.right,
-              textDirection: TextDirection.rtl,
-              style: TextStyle(
-                fontFamily: 'AmiriQuran',
-                fontSize: state.arabicFontSize,
-                height: 2.0,
-                color: scheme.onSurface,
-              ),
-            ),
-          ),
-          if (state.showEnglish)
-            _translationBox(
-              context,
-              'Translation (English)',
-              Text(
-                verse.english,
-                style: TextStyle(
-                  fontSize: 15.5,
-                  height: 1.5,
-                  color: scheme.onSurface,
-                ),
-              ),
-            ),
-          if (state.showUrdu)
-            _translationBox(
-              context,
-              'Translation (Urdu)',
-              Text(
-                verse.urdu,
-                textAlign: TextAlign.right,
-                textDirection: TextDirection.rtl,
-                style: TextStyle(
-                  fontFamily: 'NotoNastaliqUrdu',
-                  fontSize: 17,
-                  height: 2.2,
-                  color: scheme.onSurface,
-                ),
-              ),
-            ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

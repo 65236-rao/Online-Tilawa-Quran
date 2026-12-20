@@ -1,45 +1,58 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
-
-import '../../config/api_config.dart';
+import '../firebase/fb.dart';
 
 class ApiCoursesService {
   ApiCoursesService._();
 
   static final ApiCoursesService instance = ApiCoursesService._();
 
+  /// Adds teacher_name to course rows.
+  static Future<List<Map<String, dynamic>>> withTeacherNames(
+    List<Map<String, dynamic>> courses,
+  ) async {
+    // Guests (not signed in) cannot read accounts; they see the academy name.
+    var teachers = <int, Map<String, dynamic>>{};
+    try {
+      teachers = await Fb.usersById(courses.map((c) => c['teacher_id']));
+    } catch (_) {}
+    return [
+      for (final c in courses)
+        {
+          ...c,
+          'teacher_name':
+              teachers[Fb.toInt(c['teacher_id'])]?['full_name'] ?? 'Tilawa Academy',
+        },
+    ];
+  }
+
   Future<List<Map<String, dynamic>>> getPublishedCourses() async {
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/courses'),
-          headers: {'Content-Type': 'application/json'},
-        )
-        .timeout(const Duration(seconds: 15));
+    final rows = await Fb.where('courses', 'status', 'published');
+    rows.sort(Fb.byIdAsc);
+    return withTeacherNames(rows);
+  }
 
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 200 && data['success'] == true) {
-      return List<Map<String, dynamic>>.from(data['courses']);
-    }
-
-    throw Exception(data['message'] ?? 'Unable to load courses.');
+  /// Single course (any status) with teacher name, or null.
+  Future<Map<String, dynamic>?> getCourse(int id) async {
+    final c = await Fb.getById('courses', id);
+    if (c == null) return null;
+    return (await withTeacherNames([c])).first;
   }
 
   Future<void> deleteCourse(int id) async {
-    final response = await http
-        .delete(
-          Uri.parse('${ApiConfig.baseUrl}/api/courses/$id'),
-          headers: {'Content-Type': 'application/json'},
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 200 && data['success'] == true) {
-      return;
+    await Fb.requireRole(['admin', 'teacher']);
+    final c = await Fb.getById('courses', id);
+    // Remove the course's content first: the security rules check course
+    // ownership, which needs the course document to still exist.
+    for (final col in [
+      'lessons',
+      'enrollments',
+      'assignments',
+      'quizzes',
+      'attendance',
+      'lesson_progress',
+    ]) {
+      await Fb.deleteWhere(col, 'course_id', id);
     }
-
-    throw Exception(data['message'] ?? 'Unable to delete course.');
+    await Fb.delete('courses', id);
+    await Fb.log('course_deleted', 'Deleted course "${c?['title'] ?? id}"');
   }
 }

@@ -1,12 +1,13 @@
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import '../../services/firebase/fb.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/tilawa_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../config/api_config.dart';
 import '../../services/api/api_enrollment_service.dart';
 import '../../services/api/api_quiz_service.dart';
+import '../../services/api/api_courses_service.dart';
 
 class _Question {
   final String text;
@@ -100,26 +101,32 @@ class _StudentQuizzesScreenState extends State<StudentQuizzesScreen> {
       // Load course titles
       for (final cid in courseIds) {
         try {
-          final response = await http
-              .get(
-                Uri.parse('${ApiConfig.baseUrl}/api/courses/$cid'),
-                headers: {'Authorization': 'Bearer $token'},
-              )
-              .timeout(const Duration(seconds: 15));
-          final data = jsonDecode(response.body);
-          if (response.statusCode == 200 && data['success'] == true) {
-            _courseTitles[cid.toString()] = (data['course']['title'] ?? '');
+          final course = await ApiCoursesService.instance.getCourse(cid);
+          if (course != null) {
+            _courseTitles[cid.toString()] = (course['title'] ?? '').toString();
           }
         } catch (_) {}
       }
 
-      // Load quizzes for all enrolled courses
+      // Load quizzes for all enrolled courses, then fetch each quiz's
+      // detail (the list endpoint omits questions for students).
       final quizzes = await ApiQuizService.instance.forCourses(courseIds);
+      final detailedQuizzes = <Map<String, dynamic>>[];
+      for (final q in quizzes) {
+        final quizId = q['id'];
+        if (quizId is int) {
+          try {
+            detailedQuizzes.add(await ApiQuizService.instance.getQuiz(quizId));
+            continue;
+          } catch (_) {}
+        }
+        detailedQuizzes.add(q);
+      }
 
       // Load attempts for each quiz
       final attemptsMap = <String, Map<String, dynamic>>{};
       final userId = prefs.getString('api_user_id') ?? '';
-      for (final q in quizzes) {
+      for (final q in detailedQuizzes) {
         final quizId = q['id'];
         if (quizId == null) continue;
         try {
@@ -140,7 +147,7 @@ class _StudentQuizzesScreenState extends State<StudentQuizzesScreen> {
 
       if (!mounted) return;
       setState(() {
-        _quizzes = quizzes;
+        _quizzes = detailedQuizzes;
         _attempts = attemptsMap;
         _loading = false;
         _message = quizzes.isEmpty
@@ -194,37 +201,65 @@ class _StudentQuizzesScreenState extends State<StudentQuizzesScreen> {
                     : ListView.separated(
                         padding: const EdgeInsets.all(16),
                         itemCount: _quizzes.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, i) {
                           final q = _quizzes[i];
                           final n = _Question.fromQuiz(q).length;
                           final at = _attempts[q['id'].toString()];
-                          return Card(
-                            child: ListTile(
-                              leading: const Icon(Icons.quiz_outlined),
-                              title: Text(
-                                (q['title'] ?? '').toString(),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              subtitle: Text(
-                                '${_courseTitles[q['course_id'].toString()] ?? ''}'
-                                '${_courseTitles[q['course_id'].toString()] == null ? '' : ' • '}'
-                                '$n questions',
-                              ),
-                              trailing: at == null
-                                  ? const Text('Not taken')
-                                  : Text(
-                                      'Best ${at['score']}/${at['total_marks']}',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
+                          final sub =
+                              '${_courseTitles[q['course_id'].toString()] ?? ''}'
+                              '${_courseTitles[q['course_id'].toString()] == null ? '' : ' • '}'
+                              '$n questions';
+                          Widget chip;
+                          if (at == null) {
+                            chip = const TChip(
+                              'Not taken',
+                              background: AppColors.border,
+                              color: AppColors.ink,
+                            );
+                          } else {
+                            final total = Fb.toInt(at['total_marks']);
+                            final pct = total > 0
+                                ? (Fb.toInt(at['score']) / total * 100).round()
+                                : 0;
+                            chip = pct < 50
+                                ? TChip.danger('$pct%')
+                                : TChip('$pct%');
+                          }
+                          return TCard(
+                            padding: const EdgeInsets.all(12),
+                            onTap: n == 0 ? null : () => _open(q),
+                            child: Row(
+                              children: [
+                                const TIconBox(Icons.help_outline_rounded),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        (q['title'] ?? '').toString(),
+                                        style: const TextStyle(
+                                          color: AppColors.ink,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                       ),
-                                    ),
-                              onTap: n == 0 ? null : () => _open(q),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        sub,
+                                        style: const TextStyle(
+                                          color: AppColors.muted,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                chip,
+                              ],
                             ),
                           );
                         },
@@ -250,24 +285,42 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
   int _index = 0;
   bool _finished = false;
   bool _saveFailed = false;
+  double? _serverScore;
+  double? _serverTotal;
+  List<Map<String, dynamic>> _results = [];
 
-  int get _score {
-    var s = 0;
-    for (var i = 0; i < _questions.length; i++) {
-      if (_picked[i] == _questions[i].answerIndex) s++;
+  double? get _displayScore => _serverScore;
+  double get _displayTotal =>
+      _serverTotal ?? _questions.length.toDouble();
+
+  String _fmt(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
+
+  Map<String, dynamic>? _resultFor(int questionIndex) {
+    for (final r in _results) {
+      if ((r['question_index'] as num?)?.toInt() == questionIndex) return r;
     }
-    return s;
+    return null;
   }
 
   Future<void> _finish() async {
     setState(() => _finished = true);
     try {
-      await ApiQuizService.instance.saveAttempt(
+      final res = await ApiQuizService.instance.saveAttempt(
         quizId: (widget.quiz['id'] as int),
-        score: _score.toDouble(),
-        totalMarks: _questions.length.toDouble(),
         answers: _picked,
       );
+      if (!mounted) return;
+      final rawResults = res['results'];
+      setState(() {
+        _serverScore = (res['score'] as num?)?.toDouble();
+        _serverTotal = (res['total_marks'] as num?)?.toDouble();
+        _results = rawResults is List
+            ? rawResults
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
+            : [];
+      });
     } catch (_) {
       if (mounted) setState(() => _saveFailed = true);
     }
@@ -279,6 +332,9 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
       _index = 0;
       _finished = false;
       _saveFailed = false;
+      _serverScore = null;
+      _serverTotal = null;
+      _results = [];
     });
   }
 
@@ -366,13 +422,15 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
             child: Column(
               children: [
                 Text(
-                  '$_score / ${_questions.length}',
+                  _displayScore == null
+                      ? '— / ${_fmt(_displayTotal)}'
+                      : '${_fmt(_displayScore!)} / ${_fmt(_displayTotal)}',
                   style: Theme.of(context).textTheme.displaySmall
                       ?.copyWith(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  _score == _questions.length
+                  _displayScore != null && _displayScore == _displayTotal
                       ? 'Perfect! MashaAllah.'
                       : 'Well done. Review the answers below.',
                 ),
@@ -389,33 +447,47 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
         ),
         const SizedBox(height: 12),
         for (var i = 0; i < _questions.length; i++) ...[
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${i + 1}. ${_questions[i].text}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Your answer: ${_questions[i].options[_picked[i] ?? 0]}',
-                    style: TextStyle(
-                      color: _picked[i] == _questions[i].answerIndex
-                          ? scheme.primary
-                          : scheme.error,
-                    ),
-                  ),
-                  if (_picked[i] != _questions[i].answerIndex)
+          Builder(builder: (context) {
+            final r = _resultFor(i);
+            final q = _questions[i];
+            final yourIdx = r != null
+                ? (r['your_answer'] as num?)?.toInt()
+                : _picked[i];
+            final correctIdx = r != null
+                ? (r['correct_index'] as num?)?.toInt()
+                : q.answerIndex;
+            final isCorrect = r != null
+                ? r['correct'] == true
+                : _picked[i] == q.answerIndex;
+            final scheme = Theme.of(context).colorScheme;
+            return Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      'Correct: ${_questions[i].options[_questions[i].answerIndex]}',
+                      '${i + 1}. ${q.text}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                ],
+                    const SizedBox(height: 6),
+                    Text(
+                      yourIdx == null
+                          ? 'Your answer: No answer'
+                          : 'Your answer: ${q.options[yourIdx.clamp(0, q.options.length - 1)]}',
+                      style: TextStyle(
+                        color: isCorrect ? scheme.primary : scheme.error,
+                      ),
+                    ),
+                    if (!isCorrect && correctIdx != null)
+                      Text(
+                        'Correct: ${q.options[correctIdx.clamp(0, q.options.length - 1)]}',
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ),
+            );
+          }),
         ],
         const SizedBox(height: 8),
         Row(

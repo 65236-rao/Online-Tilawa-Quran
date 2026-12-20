@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/api/api_enrollment_service.dart';
+import '../../services/api/api_progress_service.dart';
 import '../../services/api/api_quiz_service.dart';
 import '../../widgets/progress_card.dart';
 import '../../widgets/section_title.dart';
@@ -39,18 +40,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final enr = await ApiEnrollmentService.instance.getMyEnrollments();
       final attempts = await ApiQuizService.instance.myAttemptsMap();
       var done = 0;
-      var sum = 0.0;
-      for (final e in enr) {
-        done += (e['lessons_completed'] as num?)?.toInt() ?? 0;
-        sum += (e['progress'] as num?)?.toDouble() ?? 0.0;
-      }
+      var total = 0;
+      try {
+        final progress = await apiProgressService.getMyProgress();
+        final courses = (progress['courses'] as List<dynamic>?) ?? const [];
+        for (final c in courses) {
+          final lessons = (c['lessons'] as List<dynamic>?) ?? const [];
+          for (final l in lessons) {
+            total++;
+            if ((l['status'] ?? '').toString() == 'completed') done++;
+          }
+        }
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _courseCount = enr.length;
         _lessonsDone = done;
-        _progress = enr.isEmpty
-            ? 0.0
-            : (sum / enr.length).clamp(0.0, 1.0).toDouble();
+        _progress = total == 0 ? 0.0 : (done / total).clamp(0.0, 1.0).toDouble();
         _quizzesTaken = attempts.length;
       });
     } catch (_) {}

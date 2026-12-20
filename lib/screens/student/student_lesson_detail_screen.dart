@@ -20,15 +20,53 @@ class _StudentLessonDetailScreenState extends State<StudentLessonDetailScreen> {
   String? _progressStatus;
   bool _progressLoading = false;
 
+  int get _lessonId =>
+      ((widget.lesson['id'] ?? widget.lesson['lesson_id']) as num?)?.toInt() ??
+      0;
+
+  List<Map<String, dynamic>> _siblings = [];
+
   @override
   void initState() {
     super.initState();
+    _loadSiblings();
     _loadMaterials();
     _loadProgress();
   }
 
+  Future<void> _loadSiblings() async {
+    final courseId =
+        (widget.lesson['course_id'] as num?)?.toInt() ?? 0;
+    if (courseId == 0) return;
+    try {
+      final lessons =
+          await ApiLessonService.instance.getLessons(courseId);
+      if (!mounted) return;
+      setState(() => _siblings = lessons);
+    } catch (_) {}
+  }
+
+  Map<String, dynamic>? _siblingByOffset(int offset) {
+    if (_siblings.isEmpty) return null;
+    final index = _siblings.indexWhere(
+      (l) => ((l['id'] ?? l['lesson_id']) as num?)?.toInt() == _lessonId,
+    );
+    if (index < 0) return null;
+    final target = index + offset;
+    if (target < 0 || target >= _siblings.length) return null;
+    return _siblings[target];
+  }
+
+  void _openSibling(Map<String, dynamic> lesson) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => StudentLessonDetailScreen(lesson: lesson)),
+    );
+  }
+
   Future<void> _loadProgress() async {
-    final lessonId = (widget.lesson['id'] as num).toInt();
+    final lessonId = _lessonId;
+    if (lessonId == 0) return;
     setState(() => _progressLoading = true);
 
     try {
@@ -52,7 +90,11 @@ class _StudentLessonDetailScreenState extends State<StudentLessonDetailScreen> {
   }
 
   Future<void> _loadMaterials() async {
-    final lessonId = (widget.lesson['id'] as num).toInt();
+    final lessonId = _lessonId;
+    if (lessonId == 0) {
+      setState(() => _materialsLoading = false);
+      return;
+    }
     setState(() => _materialsLoading = true);
 
     try {
@@ -70,7 +112,10 @@ class _StudentLessonDetailScreenState extends State<StudentLessonDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final title = (widget.lesson['title'] ?? '').toString();
+    final title = (widget.lesson['title'] ??
+            widget.lesson['lesson_title'] ??
+            '')
+        .toString();
     final description = (widget.lesson['description'] ?? '').toString();
     final content = (widget.lesson['content'] ?? '').toString();
     final lessonOrder = (widget.lesson['lesson_order'] as num?)?.toInt() ?? 1;
@@ -131,6 +176,8 @@ class _StudentLessonDetailScreenState extends State<StudentLessonDetailScreen> {
                   const SizedBox(height: 16),
                   _buildProgressSection(),
                   const SizedBox(height: 16),
+                  _buildLessonNav(),
+                  const SizedBox(height: 16),
                   _buildMaterialsSection(),
                   const SizedBox(height: 24),
                   _LearningTipCard(),
@@ -144,7 +191,7 @@ class _StudentLessonDetailScreenState extends State<StudentLessonDetailScreen> {
   }
 
   Widget _buildProgressSection() {
-    final lessonId = (widget.lesson['id'] as num).toInt();
+    final lessonId = _lessonId;
     final courseId = (widget.lesson['course_id'] as num?)?.toInt() ?? 0;
 
     if (_progressLoading) {
@@ -302,11 +349,11 @@ class _StudentLessonDetailScreenState extends State<StudentLessonDetailScreen> {
 
       if (!mounted) return;
 
-      if (result['next_lesson'] != null) {
+      if (result['lesson'] != null) {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => StudentLessonDetailScreen(lesson: result['next_lesson']),
+            builder: (_) => StudentLessonDetailScreen(lesson: result['lesson']),
           ),
         );
       } else {
@@ -328,6 +375,44 @@ class _StudentLessonDetailScreenState extends State<StudentLessonDetailScreen> {
     } finally {
       if (mounted) setState(() => _progressLoading = false);
     }
+  }
+
+  Widget _buildLessonNav() {
+    final prev = _siblingByOffset(-1);
+    final next = _siblingByOffset(1);
+    if (prev == null && next == null) return const SizedBox.shrink();
+
+    Widget navButton(Map<String, dynamic>? lesson, bool isNext) {
+      final enabled = lesson != null;
+      final label = isNext ? 'Next Lesson' : 'Previous Lesson';
+      final icon = isNext ? Icons.arrow_forward : Icons.arrow_back;
+      return Expanded(
+        child: OutlinedButton.icon(
+          onPressed: enabled ? () => _openSibling(lesson) : null,
+          icon: Icon(icon, size: 18),
+          label: Text(
+            enabled
+                ? '$label: ${(lesson['title'] ?? lesson['lesson_title'] ?? '').toString()}'
+                : label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.emerald,
+            disabledForegroundColor: AppColors.muted,
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        navButton(prev, false),
+        if (prev != null && next != null) const SizedBox(width: 12),
+        if (next != null) navButton(next, true),
+      ],
+    );
   }
 
   Widget _buildMaterialsSection() {

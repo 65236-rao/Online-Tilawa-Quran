@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../../widgets/notifications_sheet.dart';
 
 import 'teacher_assignment_manager_screen.dart';
 import 'teacher_assignments_screen.dart';
@@ -12,6 +13,7 @@ import 'teacher_lesson_manager_screen.dart';
 import 'teacher_profile_screen.dart';
 import 'teacher_progress_screen.dart';
 import 'teacher_quiz_screen.dart';
+import 'teacher_results_screen.dart';
 import 'teacher_students_screen.dart';
 
 class TeacherHubScreen extends StatelessWidget {
@@ -50,6 +52,7 @@ class TeacherHubScreen extends StatelessWidget {
         const TeacherAssignmentManagerScreen(),
       ),
       _HubItem('Quizzes', Icons.quiz, const TeacherQuizScreen()),
+      _HubItem('Results', Icons.leaderboard_outlined, const TeacherResultsScreen()),
       _HubItem('Teacher Profile', Icons.badge, const TeacherProfileScreen()),
     ];
 
@@ -68,7 +71,7 @@ class TeacherHubScreen extends StatelessWidget {
         actions: [
           IconButton(
             tooltip: 'Notifications',
-            onPressed: () {},
+            onPressed: () => showNotificationsSheet(context),
             icon: const Icon(Icons.notifications_none_rounded),
           ),
           const SizedBox(width: 8),
@@ -145,7 +148,7 @@ class TeacherHubScreen extends StatelessWidget {
                         crossAxisCount: columns,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
-                        childAspectRatio: 1.45,
+                        childAspectRatio: 1.32,
                       ),
                       itemBuilder: (context, i) {
                         final item = items[i];
@@ -157,7 +160,10 @@ class TeacherHubScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(18),
                             onTap: () => _open(context, item.screen),
                             child: Container(
-                              padding: const EdgeInsets.all(16),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(18),
                                 border: Border.all(color: AppColors.border),
@@ -168,8 +174,8 @@ class TeacherHubScreen extends StatelessWidget {
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   Container(
-                                    width: 42,
-                                    height: 42,
+                                    width: 38,
+                                    height: 38,
                                     decoration: BoxDecoration(
                                       color: AppColors.paleYellow,
                                       borderRadius: BorderRadius.circular(12),

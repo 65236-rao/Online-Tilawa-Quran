@@ -1,23 +1,9 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../config/api_config.dart';
+import '../firebase/fb.dart';
 
 class ApiAssignmentService {
   ApiAssignmentService._();
 
   static final ApiAssignmentService instance = ApiAssignmentService._();
-
-  Future<String> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in again.');
-    }
-    return token;
-  }
 
   Future<Map<String, dynamic>> createAssignment({
     required int courseId,
@@ -25,60 +11,41 @@ class ApiAssignmentService {
     String instructions = '',
     String? dueDate,
   }) async {
-    final token = await _getToken();
-    final response = await http
-        .post(
-          Uri.parse('${ApiConfig.baseUrl}/api/assignments'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({
-            'course_id': courseId,
-            'title': title,
-            'instructions': instructions,
-            'due_date': dueDate,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 201 && data['success'] == true) {
-      return Map<String, dynamic>.from(data);
+    await Fb.requireRole(['teacher', 'admin']);
+    if (title.trim().isEmpty) throw Exception('Assignment title is required.');
+    final row = await Fb.insert('assignments', {
+      'course_id': courseId,
+      'teacher_id': await Fb.myId(),
+      'title': title.trim(),
+      'description': instructions,
+      'instructions': instructions,
+      'due_date': dueDate,
+    });
+    // Tell approved students of this course.
+    final enr = await Fb.where('enrollments', 'course_id', courseId);
+    for (final e in enr.where((e) => e['status'] == 'approved')) {
+      await Fb.notify(Fb.toInt(e['student_id']), 'New assignment',
+          '"${title.trim()}" has been added to your course.');
     }
-    throw Exception(data['message'] ?? 'Failed to create assignment.');
+    await Fb.log('assignment_created', 'Created assignment "${title.trim()}"');
+    return {'success': true, 'message': 'Assignment created.', 'assignment': row};
   }
 
   Future<List<Map<String, dynamic>>> getForCourse(int courseId) async {
-    final token = await _getToken();
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/assignments/course/$courseId'),
-          headers: {'Authorization': 'Bearer $token'},
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return List<Map<String, dynamic>>.from(data['assignments']);
-    }
-    throw Exception(data['message'] ?? 'Unable to load assignments.');
+    await Fb.myId();
+    final rows = await Fb.where('assignments', 'course_id', courseId);
+    rows.sort(Fb.byIdDesc);
+    final course = await Fb.getById('courses', courseId);
+    return [
+      for (final a in rows) {...a, 'course_title': course?['title'] ?? ''},
+    ];
   }
 
   Future<Map<String, dynamic>?> mySubmission(int assignmentId) async {
-    final token = await _getToken();
-    final response = await http
-        .get(
-          Uri.parse(
-              '${ApiConfig.baseUrl}/api/assignments/$assignmentId/my-submission'),
-          headers: {'Authorization': 'Bearer $token'},
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      final sub = data['submission'];
-      return sub != null ? Map<String, dynamic>.from(sub) : null;
+    final me = await Fb.myId();
+    final rows = await Fb.where('submissions', 'assignment_id', assignmentId);
+    for (final s in rows) {
+      if (Fb.toInt(s['student_id']) == me) return s;
     }
     return null;
   }
@@ -88,25 +55,34 @@ class ApiAssignmentService {
     required String submissionText,
     String? fileUrl,
   }) async {
-    final token = await _getToken();
-    final response = await http
-        .post(
-          Uri.parse('${ApiConfig.baseUrl}/api/assignments/$assignmentId/submissions'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({
-            'submission_text': submissionText,
-            'file_url': fileUrl,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (!(response.statusCode == 201 && data['success'] == true)) {
-      throw Exception(data['message'] ?? 'Failed to submit assignment.');
+    await Fb.requireRole(['student']);
+    final a = await Fb.getById('assignments', assignmentId);
+    if (a == null) throw Exception('Assignment not found.');
+    final existing = await mySubmission(assignmentId);
+    if (existing != null) {
+      if (existing['grade'] != null) {
+        throw Exception('This assignment is already graded.');
+      }
+      await Fb.update('submissions', Fb.toInt(existing['id']), {
+        'submission_text': submissionText,
+        'file_url': fileUrl,
+        'submitted_at': Fb.nowIso(),
+      });
+      return;
     }
+    await Fb.insert('submissions', {
+      'assignment_id': assignmentId,
+      'course_id': a['course_id'],
+      'student_id': await Fb.myId(),
+      'submission_text': submissionText,
+      'file_url': fileUrl,
+      'grade': null,
+      'feedback': null,
+      'submitted_at': Fb.nowIso(),
+    });
+    await Fb.notify(Fb.toInt(a['teacher_id']), 'New submission',
+        'A student submitted "${a['title']}".');
+    await Fb.log('assignment_submitted', 'Submitted assignment "${a['title']}"');
   }
 
   Future<void> gradeSubmission({
@@ -114,38 +90,33 @@ class ApiAssignmentService {
     required double grade,
     String feedback = '',
   }) async {
-    final token = await _getToken();
-    final response = await http
-        .patch(
-          Uri.parse(
-              '${ApiConfig.baseUrl}/api/assignments/submissions/$submissionId/grade'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({'grade': grade, 'feedback': feedback}),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (!(response.statusCode == 200 && data['success'] == true)) {
-      throw Exception(data['message'] ?? 'Failed to grade submission.');
-    }
+    await Fb.requireRole(['teacher', 'admin']);
+    final s = await Fb.getById('submissions', submissionId);
+    if (s == null) throw Exception('Submission not found.');
+    if (grade < 0 || grade > 100) throw Exception('Grade must be 0 to 100.');
+    await Fb.update('submissions', submissionId, {
+      'grade': grade,
+      'feedback': feedback,
+      'graded_by': await Fb.myId(),
+      'graded_at': Fb.nowIso(),
+    });
+    final a = await Fb.getById('assignments', Fb.toInt(s['assignment_id']));
+    await Fb.notify(Fb.toInt(s['student_id']), 'Assignment graded',
+        '"${a?['title'] ?? 'Your assignment'}" was graded: ${grade.toStringAsFixed(0)}/100.');
   }
 
   Future<List<Map<String, dynamic>>> getSubmissions(int assignmentId) async {
-    final token = await _getToken();
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/assignments/$assignmentId/submissions'),
-          headers: {'Authorization': 'Bearer $token'},
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return List<Map<String, dynamic>>.from(data['submissions']);
-    }
-    throw Exception(data['message'] ?? 'Unable to load submissions.');
+    await Fb.requireRole(['teacher', 'admin']);
+    final rows = await Fb.where('submissions', 'assignment_id', assignmentId);
+    final users = await Fb.usersById(rows.map((s) => s['student_id']));
+    rows.sort(Fb.byIdDesc);
+    return [
+      for (final s in rows)
+        {
+          ...s,
+          'student_name': users[Fb.toInt(s['student_id'])]?['full_name'] ?? 'Student',
+          'student_email': users[Fb.toInt(s['student_id'])]?['email'] ?? '',
+        },
+    ];
   }
 }

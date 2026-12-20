@@ -15,6 +15,8 @@ class AppColors {
   static const Color ink = Color(0xFF24342E);
   static const Color muted = Color(0xFF78857E);
   static const Color border = Color(0xFFE2E6E0);
+  static const Color paleGreen = Color(0xFFDCE8DF);
+  static const Color warning = Color(0xFFC77D1A);
 }
 
 class AppTheme {

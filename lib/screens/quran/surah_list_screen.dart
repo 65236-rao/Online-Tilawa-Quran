@@ -4,7 +4,6 @@ import '../../models/quran_models.dart';
 import '../../services/quran_repository.dart';
 import '../../services/user_state_service.dart';
 import '../../theme/app_theme.dart';
-import '../../theme/ornaments.dart';
 import '../about/quran_sources_screen.dart';
 import 'bookmarks_screen.dart';
 import 'surah_reader_screen.dart';
@@ -53,242 +52,397 @@ class _SurahListScreenState extends State<SurahListScreen> {
     );
   }
 
+  void _push(Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
+  Widget _chip(String label, {bool selected = false, VoidCallback? onTap}) =>
+      Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: Material(
+          color: selected ? AppColors.emerald : Colors.white,
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: selected ? AppColors.emerald : AppColors.border,
+            ),
+          ),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: selected ? Colors.white : AppColors.ink,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _lastReadCard(List<Surah> all) {
+    final st = UserStateService.instance;
+    if (!st.hasLastRead) return const SizedBox.shrink();
+    final s = all.where((x) => x.number == st.lastSurah).firstOrNull;
+    if (s == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+      child: Container(
+        height: 146,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: AppColors.emerald,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Stack(
+          children: [
+            Positioned(
+              right: -60,
+              top: -30,
+              child: Container(
+                width: 170,
+                height: 170,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.gold, width: 1.2),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.menu_book_rounded,
+                        size: 14,
+                        color: AppColors.gold,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        'LAST READ',
+                        style: TextStyle(
+                          color: AppColors.gold,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    s.transliteration,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Verse ${st.lastVerse} of ${s.totalVerses}',
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                  const Spacer(),
+                  Material(
+                    color: AppColors.gold,
+                    borderRadius: BorderRadius.circular(10),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => _open(s),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 7,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Continue reading',
+                              style: TextStyle(
+                                color: AppColors.emeraldDark,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            SizedBox(width: 6),
+                            Icon(
+                              Icons.arrow_forward,
+                              size: 14,
+                              color: AppColors.emeraldDark,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _surahTile(Surah s, bool current) => Material(
+    color: Colors.white,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(
+        color: current ? AppColors.gold : AppColors.border,
+        width: current ? 1.4 : 1,
+      ),
+    ),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => _open(s),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.ivory,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.gold, width: 1.2),
+              ),
+              child: Text(
+                '${s.number}',
+                style: const TextStyle(
+                  color: AppColors.emerald,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.transliteration,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    current
+                        ? 'Last read • ${s.revelationLabel} • ${s.totalVerses} verses'
+                        : '${s.englishMeaning} • ${s.revelationLabel} • '
+                              '${s.totalVerses} verses',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: current ? AppColors.gold : AppColors.muted,
+                      fontSize: 11.5,
+                      fontWeight: current ? FontWeight.w700 : FontWeight.w400,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              s.arabicName,
+              style: const TextStyle(
+                fontFamily: 'AmiriQuran',
+                fontSize: 20,
+                color: AppColors.emerald,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('The Holy Quran'),
-        elevation: 0,
-        actions: [
-          if (widget.showSignIn)
-            IconButton(
-              tooltip: 'Sign in to your Tilawa account',
-              icon: const Icon(Icons.person_outline_rounded),
-              onPressed: widget.onSignIn,
-            ),
-          IconButton(
-            tooltip: 'Search verses',
-            icon: const Icon(Icons.search),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const VerseSearchScreen(),
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Bookmarks',
-            icon: const Icon(Icons.bookmarks_outlined),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const BookmarksScreen()),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Sources and licenses',
-            icon: const Icon(Icons.info_outline),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const QuranSourcesScreen(),
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: FutureBuilder<List<Surah>>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError || snapshot.data == null) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.error_outline, size: 48),
-                    const SizedBox(height: 12),
-                    const Text('Could not load the Quran data.'),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: _retry,
-                      child: const Text('Try again'),
-                    ),
-                  ],
+      body: SafeArea(
+        bottom: false,
+        child: FutureBuilder<List<Surah>>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError || snapshot.data == null) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.error_outline, size: 48),
+                      const SizedBox(height: 12),
+                      const Text('Could not load the Quran data.'),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: _retry,
+                        child: const Text('Try again'),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          }
+              );
+            }
 
-          final surahs = snapshot.data!.where(_matches).toList();
-          return Column(
-            children: [
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [AppColors.emeraldDeep, AppColors.secondaryGreen],
-                  ),
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '114 SURAHS',
-                            style: TextStyle(
-                              color: AppColors.gold,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1,
+            final all = snapshot.data!;
+            final surahs = all.where(_matches).toList();
+            return ListenableBuilder(
+              listenable: UserStateService.instance,
+              builder: (context, _) {
+                final lastRead = UserStateService.instance.lastSurah;
+                return CustomScrollView(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 12, 14),
+                        child: Row(
+                          children: [
+                            if (Navigator.of(context).canPop())
+                              IconButton(
+                                tooltip: 'Back',
+                                icon: const Icon(Icons.arrow_back,
+                                    color: AppColors.emerald),
+                                onPressed: () =>
+                                    Navigator.of(context).maybePop(),
+                              ),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Assalamu Alaikum 👋',
+                                    style: TextStyle(
+                                      color: AppColors.muted,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  SizedBox(height: 2),
+                                  Text(
+                                    'Read the Quran',
+                                    style: TextStyle(
+                                      color: AppColors.ink,
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'Read • Reflect • Remember',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
+                            IconButton(
+                              tooltip: 'Sources and licenses',
+                              icon: const Icon(
+                                Icons.info_outline,
+                                color: AppColors.muted,
+                              ),
+                              onPressed: () =>
+                                  _push(const QuranSourcesScreen()),
                             ),
-                          ),
-                        ],
+                            if (widget.showSignIn)
+                              Tooltip(
+                                message: 'Sign in to your Tilawa account',
+                                child: Material(
+                                  color: AppColors.paleGreen,
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: widget.onSignIn,
+                                    child: const SizedBox(
+                                      width: 42,
+                                      height: 42,
+                                      child: Icon(
+                                        Icons.person,
+                                        size: 20,
+                                        color: AppColors.emerald,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                    Icon(
-                      Icons.auto_stories_rounded,
-                      color: AppColors.gold,
-                      size: 38,
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                        child: TextField(
+                          decoration: const InputDecoration(
+                            hintText: 'Search surah by name or number',
+                            prefixIcon: Icon(
+                              Icons.search,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                          onChanged: (v) => setState(() => _filter = v),
+                        ),
+                      ),
                     ),
+                    if (_filter.isEmpty)
+                      SliverToBoxAdapter(child: _lastReadCard(all)),
+                    SliverToBoxAdapter(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                        child: Row(
+                          children: [
+                            _chip('Surah', selected: true),
+                            _chip(
+                              'Bookmarks',
+                              onTap: () => _push(const BookmarksScreen()),
+                            ),
+                            _chip(
+                              'Verse search',
+                              onTap: () => _push(const VerseSearchScreen()),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (surahs.isEmpty)
+                      const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(
+                          child: Text('No surah matches your filter.'),
+                        ),
+                      )
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                        sliver: SliverList.separated(
+                          itemCount: surahs.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (context, i) => _surahTile(
+                            surahs[i],
+                            surahs[i].number == lastRead,
+                          ),
+                        ),
+                      ),
                   ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: TextField(
-                  decoration: const InputDecoration(
-                    hintText: 'Search Surah...',
-                    prefixIcon: Icon(Icons.search, color: AppColors.muted),
-                  ),
-                  onChanged: (v) => setState(() => _filter = v),
-                ),
-              ),
-              Expanded(
-                child: surahs.isEmpty
-                    ? const Center(child: Text('No surah matches your filter.'))
-                    : ListenableBuilder(
-                        listenable: UserStateService.instance,
-                        builder: (context, _) {
-                          final lastRead = UserStateService.instance.lastSurah;
-                          return ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                            itemCount: surahs.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 8),
-                            itemBuilder: (context, i) {
-                              final s = surahs[i];
-                              final current = s.number == lastRead;
-                              return Material(
-                                color: AppColors.ivoryLight,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                  side: BorderSide(
-                                    color: current
-                                        ? AppColors.gold
-                                        : AppColors.border,
-                                    width: current ? 1.6 : 1,
-                                  ),
-                                ),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(16),
-                                  onTap: () => _open(s),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 10,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        StarBadge(
-                                          label: '${s.number}',
-                                          size: 44,
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                s.transliteration,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize: 16,
-                                                  color: AppColors.ink,
-                                                ),
-                                              ),
-                                              Text(
-                                                '${s.englishMeaning} • '
-                                                '${s.revelationLabel} • '
-                                                '${s.totalVerses} verses',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  color: AppColors.muted,
-                                                  fontSize: 12.5,
-                                                ),
-                                              ),
-                                              if (current)
-                                                const Padding(
-                                                  padding: EdgeInsets.only(
-                                                    top: 3,
-                                                  ),
-                                                  child: Text(
-                                                    'Last read',
-                                                    style: TextStyle(
-                                                      color: AppColors.gold,
-                                                      fontSize: 12,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                    ),
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                        Text(
-                                          s.arabicName,
-                                          style: const TextStyle(
-                                            fontFamily: 'AmiriQuran',
-                                            fontSize: 24,
-                                            color: AppColors.emerald,
-                                          ),
-                                        ),
-                                        const Icon(
-                                          Icons.chevron_right,
-                                          color: AppColors.muted,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          );
-                        },
-                      ),
-              ),
-            ],
-          );
-        },
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }

@@ -1,51 +1,23 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../config/api_config.dart';
-import '../../services/api/api_enrollment_service.dart';
+import '../firebase/fb.dart';
+import 'api_enrollment_service.dart';
 
 class ApiQuizService {
   ApiQuizService._();
 
   static final ApiQuizService instance = ApiQuizService._();
 
-  Future<String> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in again.');
-    }
-    return token;
-  }
-
   Future<List<Map<String, dynamic>>> getForCourse(int courseId) async {
-    final token = await _getToken();
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/quizzes/course/$courseId'),
-          headers: {'Authorization': 'Bearer $token'},
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return List<Map<String, dynamic>>.from(data['quizzes']);
-    }
-    throw Exception(data['message'] ?? 'Unable to load quizzes.');
+    await Fb.myId();
+    final rows = await Fb.where('quizzes', 'course_id', courseId);
+    rows.sort(Fb.byIdDesc);
+    return rows;
   }
 
   Future<List<Map<String, dynamic>>> forCourses(List<int> courseIds) async {
-    final token = await _getToken();
-    final all = <Map<String, dynamic>>[];
-    for (final cid in courseIds) {
-      try {
-        final qs = await getForCourse(cid);
-        all.addAll(qs);
-      } catch (_) {}
-    }
-    return all;
+    if (courseIds.isEmpty) return [];
+    final rows = await Fb.whereIn('quizzes', 'course_id', courseIds);
+    rows.sort(Fb.byIdDesc);
+    return rows;
   }
 
   Future<Map<String, dynamic>> createQuiz({
@@ -54,138 +26,115 @@ class ApiQuizService {
     String description = '',
     List<Map<String, dynamic>> questions = const [],
   }) async {
-    final token = await _getToken();
-    final response = await http
-        .post(
-          Uri.parse('${ApiConfig.baseUrl}/api/quizzes'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({
-            'course_id': courseId,
-            'title': title,
-            'description': description,
-            'questions': questions,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 201 && data['success'] == true) {
-      return Map<String, dynamic>.from(data);
-    }
-    throw Exception(data['message'] ?? 'Failed to create quiz.');
+    await Fb.requireRole(['teacher', 'admin']);
+    if (title.trim().isEmpty) throw Exception('Quiz title is required.');
+    if (questions.isEmpty) throw Exception('Add at least one question.');
+    final row = await Fb.insert('quizzes', {
+      'course_id': courseId,
+      'teacher_id': await Fb.myId(),
+      'title': title.trim(),
+      'description': description,
+      'questions': questions,
+    });
+    await Fb.log('quiz_created', 'Created quiz "${title.trim()}"');
+    return {'success': true, 'message': 'Quiz created.', 'quiz': row};
   }
 
   Future<Map<String, dynamic>> saveAttempt({
     required int quizId,
-    required double score,
-    required double totalMarks,
-    dynamic answers,
+    required List<dynamic> answers,
   }) async {
-    final token = await _getToken();
-    final response = await http
-        .post(
-          Uri.parse('${ApiConfig.baseUrl}/api/quizzes/$quizId/attempts'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({
-            'score': score,
-            'total_marks': totalMarks,
-            'answers': answers,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
+    await Fb.requireRole(['student']);
+    final quiz = await Fb.getById('quizzes', quizId);
+    if (quiz == null) throw Exception('Quiz not found.');
+    final questions = (quiz['questions'] as List?) ?? const [];
 
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 201 && data['success'] == true) {
-      return Map<String, dynamic>.from(data);
+    var score = 0.0;
+    final results = <Map<String, dynamic>>[];
+    for (var i = 0; i < questions.length; i++) {
+      final q = (questions[i] as Map?) ?? const {};
+      final correctIdx = Fb.toInt(q['answerIndex']);
+      final picked = i < answers.length && answers[i] is num
+          ? (answers[i] as num).toInt()
+          : null;
+      final ok = picked != null && picked == correctIdx;
+      if (ok) score += 1;
+      results.add({
+        'question_index': i,
+        'question': (q['text'] ?? '').toString(),
+        'options': q['options'] ?? const [],
+        'your_answer': picked,
+        'correct_index': correctIdx,
+        'correct': ok,
+        'is_correct': ok,
+      });
     }
-    throw Exception(data['message'] ?? 'Failed to save attempt.');
+    final total = questions.length.toDouble();
+    final row = await Fb.insert('quiz_attempts', {
+      'quiz_id': quizId,
+      'course_id': quiz['course_id'],
+      'student_id': await Fb.myId(),
+      'score': score,
+      'total_marks': total,
+      'answers': answers,
+      'attempted_at': Fb.nowIso(),
+    });
+    await Fb.log('quiz_attempt',
+        'Attempted quiz "${quiz['title']}" (${score.toInt()}/${total.toInt()})');
+    return {
+      'success': true,
+      'message': 'Attempt saved.',
+      'attempt_id': row['id'],
+      'score': score,
+      'total_marks': total,
+      'results': results,
+    };
   }
 
+  Future<Map<String, dynamic>> getQuiz(int quizId) async {
+    final q = await Fb.getById('quizzes', quizId);
+    if (q == null) throw Exception('Unable to load quiz.');
+    return q;
+  }
+
+  /// Teacher/admin: all attempts. Student: own attempts.
   Future<List<Map<String, dynamic>>> getAttempts(int quizId,
       {bool myAttempts = true}) async {
-    final token = await _getToken();
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/quizzes/$quizId/attempts'),
-          headers: {'Authorization': 'Bearer $token'},
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return List<Map<String, dynamic>>.from(data['attempts']);
+    var rows = await Fb.where('quiz_attempts', 'quiz_id', quizId);
+    if (await Fb.myRole() == 'student') {
+      final me = await Fb.myId();
+      rows = rows.where((a) => Fb.toInt(a['student_id']) == me).toList();
     }
-    throw Exception(data['message'] ?? 'Unable to load attempts.');
+    final users = await Fb.usersById(rows.map((a) => a['student_id']));
+    rows.sort(Fb.byIdDesc);
+    return [
+      for (final a in rows)
+        {
+          ...a,
+          'student_name': users[Fb.toInt(a['student_id'])]?['full_name'] ?? 'Student',
+          'student_email': users[Fb.toInt(a['student_id'])]?['email'] ?? '',
+        },
+    ];
   }
 
+  /// Best attempt per quiz for the signed-in student, keyed by quiz id.
   Future<Map<String, Map<String, dynamic>>> myAttemptsMap() async {
-    final token = await _getToken();
-    // Get all enrollments to find course IDs, then get quizzes for those courses,
-    // then get attempts for each quiz
-    final prefs = await SharedPreferences.getInstance();
-    final enrollments = await ApiEnrollmentService.instance.getMyEnrollments();
-    final approved = enrollments.where(
-      (e) =>
-          ['approved', 'enrolled', 'in_progress', 'completed']
-              .contains(e['status']) ||
-          e['status'] == null,
-    );
-    final courseIds = [for (final e in approved) e['course_id']]
-        .whereType<int>()
-        .toSet()
-        .toList();
-
+    await ApiEnrollmentService.instance.getMyEnrollments(); // ensures login
+    final rows = await Fb.where('quiz_attempts', 'student_id', await Fb.myId());
     final result = <String, Map<String, dynamic>>{};
-    for (final cid in courseIds) {
-      try {
-        final quizzes = await getForCourse(cid);
-        for (final q in quizzes) {
-          final quizId = q['id'];
-          if (quizId == null) continue;
-          try {
-            final attempts = await getAttempts(quizId);
-            final mine = attempts
-                .where((a) => a['student_id'] ==
-                    prefs.getString('api_user_id'))
-                .toList();
-            if (mine.isNotEmpty) {
-              // Find best attempt
-              mine.sort((a, b) {
-                final sa = (a['score'] as num?)?.toDouble() ?? 0;
-                final sb = (b['score'] as num?)?.toDouble() ?? 0;
-                return sb.compareTo(sa);
-              });
-              result[quizId.toString()] = mine.first;
-            }
-          } catch (_) {}
-        }
-      } catch (_) {}
+    for (final a in rows) {
+      final key = '${a['quiz_id']}';
+      final prev = result[key];
+      final s = (a['score'] as num?)?.toDouble() ?? 0;
+      final ps = (prev?['score'] as num?)?.toDouble() ?? -1;
+      if (prev == null || s > ps) result[key] = a;
     }
     return result;
   }
 
   Future<void> deleteQuiz(int quizId) async {
-    final token = await _getToken();
-    final response = await http
-        .delete(
-          Uri.parse('${ApiConfig.baseUrl}/api/quizzes/$quizId'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-          },
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return;
-    }
-    throw Exception(data['message'] ?? 'Failed to delete quiz.');
+    await Fb.requireRole(['teacher', 'admin']);
+    await Fb.delete('quizzes', quizId);
+    await Fb.deleteWhere('quiz_attempts', 'quiz_id', quizId);
   }
 }

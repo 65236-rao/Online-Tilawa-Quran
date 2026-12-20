@@ -1,0 +1,26 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "tilawa-quran-app-rao",
+          "appId": "1:276465428190:android:ff60eb73bcc07dac9cc44f",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "tilawa-quran-app-rao",
+          "configurations": {
+            "android": "1:276465428190:android:ff60eb73bcc07dac9cc44f",
+            "web": "1:276465428190:web:099174ae11bb30389cc44f"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  }
+}

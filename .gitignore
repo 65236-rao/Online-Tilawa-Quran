@@ -60,3 +60,8 @@ tools/serviceAccountKey.json
 
 # Flutter generated files
 **/ephemeral/
+
+# Local only
+TEST_LOGINS.txt
+.backup_*/
+android/build/

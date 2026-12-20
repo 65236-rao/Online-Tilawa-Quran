@@ -1,15 +1,26 @@
 import 'package:flutter/material.dart';
 
-import '../../theme/app_brand.dart';
 import '../../theme/app_theme.dart';
-import '../../theme/brand_mark.dart';
 
 import '../../services/api/api_auth_service.dart';
 import '../../services/api/api_teacher_course_service.dart';
-import '../../services/api/api_attendance_service.dart';
 import '../../services/api/api_assignment_service.dart';
+import '../../services/api/api_enrollment_service.dart';
 import '../../services/api/api_quiz_service.dart';
+import '../../widgets/notifications_sheet.dart';
+import '../quran/surah_list_screen.dart';
 import 'teacher_course_manager_screen.dart';
+import '../../widgets/tilawa_ui.dart';
+import 'teacher_assignment_manager_screen.dart';
+import 'teacher_assignments_screen.dart';
+import 'teacher_attendance_screen.dart';
+import 'teacher_courses_screen.dart';
+import 'teacher_lesson_manager_screen.dart';
+import 'teacher_progress_screen.dart';
+import 'teacher_quiz_screen.dart';
+import 'teacher_results_screen.dart';
+import 'teacher_students_screen.dart';
+
 
 class TeacherDashboardScreen extends StatefulWidget {
   const TeacherDashboardScreen({super.key});
@@ -24,9 +35,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   int _courses = 0;
   int _pending = 0;
   int _quizzes = 0;
-  List<Map<String, String>> _classes = [];
   List<Map<String, String>> _activities = [];
-  List<Map<String, dynamic>> _studentRows = [];
   bool _loading = true;
   String? _loadError;
 
@@ -48,21 +57,31 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       }
 
       final courses = await ApiTeacherCourseService.instance.getMine();
+      final enrollments =
+          await ApiEnrollmentService.instance.getEnrollmentsForTeacher();
       if (!mounted) return;
 
-      var totalStudents = 0;
-      final classes = <Map<String, String>>[];
-      final recent = <Map<String, dynamic>>[];
-      final subjects = <String>{};
+      final activeEnrollments = enrollments
+          .where((e) => const {'approved', 'completed'}
+              .contains((e['status'] ?? '').toString()))
+          .toList();
+
+      final studentIds = <dynamic>{};
+      for (final e in activeEnrollments) {
+        studentIds.add(e['student_id']);
+      }
+
       var totalPending = 0;
       var totalQuizzes = 0;
+      var activeCourseCount = 0;
 
+      final classes = <Map<String, String>>[];
       for (final c in courses) {
         final cid = c['id'];
         if (cid == null) continue;
         final title = (c['title'] ?? '').toString();
         final level = (c['level'] ?? '').toString();
-        subjects.add(level.isEmpty ? 'Quran Reading' : level);
+        if ((c['status'] ?? '').toString() == 'published') activeCourseCount++;
 
         classes.add({
           'title': title,
@@ -72,28 +91,19 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         });
 
         try {
-          final attendance =
-              await ApiAttendanceService.instance.getForCourse(cid);
-          final seen = <int>{};
-          for (final a in attendance) {
-            final sid = a['student_id'];
-            if (sid == null || seen.contains(sid)) continue;
-            seen.add(sid);
-            totalStudents++;
-            recent.add({
-              'studentName': (a['student_name'] ?? 'A student').toString(),
-              'courseTitle': title,
-              'enrolledAt': a['attendance_date'] ?? '',
-            });
-          }
-        } catch (_) {}
-
-        try {
           final assignments =
               await ApiAssignmentService.instance.getForCourse(cid);
-          totalPending += assignments
-              .where((a) => (a['status'] ?? '').toString() == 'Pending')
-              .length;
+          for (final a in assignments) {
+            final aid = (a['id'] as num?)?.toInt();
+            if (aid == null) continue;
+            try {
+              final subs =
+                  await ApiAssignmentService.instance.getSubmissions(aid);
+              totalPending += subs
+                  .where((s) => s['grade'] == null)
+                  .length;
+            } catch (_) {}
+          }
         } catch (_) {}
 
         try {
@@ -103,30 +113,28 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         } catch (_) {}
       }
 
-      recent.sort((a, b) {
-        final x = a['enrolledAt'], y = b['enrolledAt'];
-        return y.toString().compareTo(x.toString());
-      });
+      final recent = activeEnrollments.toList()
+        ..sort((a, b) => (b['enrolled_at'] ?? '')
+            .toString()
+            .compareTo((a['enrolled_at'] ?? '').toString()));
 
       final activities = <Map<String, String>>[];
       for (final e in recent.take(5)) {
-        final name = (e['studentName'] ?? 'A student').toString();
+        final name = (e['student_name'] ?? 'A student').toString();
         activities.add({
           'title': 'New enrollment',
-          'subtitle': '$name joined ${e['courseTitle']}',
-          'time': _timeAgoStr(e['enrolledAt'].toString()),
+          'subtitle': '$name joined ${e['course_title'] ?? 'a course'}',
+          'time': _timeAgoStr((e['enrolled_at'] ?? '').toString()),
           'icon': 'event',
         });
       }
 
       setState(() {
-        _courses = courses.length;
-        _students = totalStudents;
+        _courses = activeCourseCount;
+        _students = studentIds.length;
         _pending = totalPending;
         _quizzes = totalQuizzes;
-        _classes = classes;
         _activities = activities;
-        _studentRows = _studentRows;
         _loading = false;
       });
     } catch (error, stackTrace) {
@@ -160,159 +168,61 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     }
   }
 
-  Widget _buildStudentProgress() {
-    if (_studentRows.isEmpty) return _emptyNote('No enrolled students yet.');
-    final rows = _studentRows.take(6).toList();
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        children: [
-          for (var i = 0; i < rows.length; i++)
-            Padding(
-              padding: EdgeInsets.only(bottom: i == rows.length - 1 ? 0 : 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${rows[i]['name']}',
-                          style: const TextStyle(
-                            color: AppColors.ink,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        '${(((rows[i]['progress'] as num?) ?? 0) * 100).round()}%',
-                        style: const TextStyle(
-                          color: AppColors.emerald,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${rows[i]['course']}',
-                    style: const TextStyle(color: AppColors.muted, fontSize: 11),
-                  ),
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: ((rows[i]['progress'] as num?) ?? 0)
-                          .toDouble()
-                          .clamp(0.0, 1.0)
-                          .toDouble(),
-                      minHeight: 8,
-                      color: AppColors.emerald,
-                      backgroundColor: AppColors.border,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _emptyNote(String text) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Text(
-      text,
-      style: const TextStyle(color: AppColors.muted, fontSize: 13),
-    ),
-  );
+  void _open(Widget page) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => page))
+      .then((_) => _load());
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.ivory,
       body: SafeArea(
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _loadError != null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            children: [
+              _buildHeader(context),
+              const SizedBox(height: 16),
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.only(top: 80),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_loadError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 60),
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.cloud_off_outlined, size: 42),
-                      const SizedBox(height: 12),
                       Text(
-                        'Could not load the teacher dashboard.\n$_loadError',
+                        _loadError!,
                         textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.muted),
                       ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
+                      TextButton(
                         onPressed: _load,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Try again'),
+                        child: const Text('Try again'),
                       ),
                     ],
                   ),
+                )
+              else ...[
+                _buildWelcomeCard(),
+                const SizedBox(height: 20),
+                const TSectionTitle('Your Overview'),
+                _buildStatistics(),
+                const SizedBox(height: 20),
+                TSectionTitle(
+                  'Recent Activity',
+                  action: _activities.isEmpty ? null : 'Students',
+                  onAction: () => _open(const TeacherStudentsScreen()),
                 ),
-              )
-            : SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 900),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildHeader(context),
-                  const SizedBox(height: 24),
-                  _buildWelcomeCard(),
-                  const SizedBox(height: 24),
-                  const _SectionHeading(
-                    title: 'Your Overview',
-                    subtitle: 'A quick look at your teaching activity',
-                  ),
-                  const SizedBox(height: 14),
-                  _buildStatistics(),
-                  const SizedBox(height: 28),
-                  const _SectionHeading(
-                    title: 'Your Courses',
-                    subtitle: 'The courses you are teaching',
-                  ),
-                  const SizedBox(height: 14),
-                  if (_classes.isEmpty)
-                    _emptyNote(
-                      'No courses have been assigned to your account yet.',
-                    ),
-                  ..._classes.map(_buildClassCard),
-                  const SizedBox(height: 28),
-                  const _SectionHeading(
-                    title: 'Student Progress',
-                    subtitle: 'How your students are doing',
-                  ),
-                  const SizedBox(height: 14),
-                  _buildStudentProgress(),
-                  const SizedBox(height: 28),
-                  const _SectionHeading(
-                    title: 'Recent Activity',
-                    subtitle: 'The latest updates from your students',
-                  ),
-                  const SizedBox(height: 14),
-                  _activities.isEmpty
-                      ? _emptyNote('No activity yet.')
-                      : _buildRecentActivity(),
-                  const SizedBox(height: 24),
-                  _buildFooter(),
-                ],
-              ),
-            ),
+                _buildRecentActivity(),
+                const SizedBox(height: 20),
+                const TSectionTitle('Workspace'),
+                _buildWorkspace(),
+              ],
+            ],
           ),
         ),
       ),
@@ -320,486 +230,302 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   }
 
   Widget _buildHeader(BuildContext context) {
-    return Row(
-      children: [
-        IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).maybePop(),
-          tooltip: 'Back',
-        ),
-        const TilawaBrandMark(size: 48),
-        const SizedBox(width: 12),
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                AppBrand.academyUpper,
-                style: TextStyle(
-                  color: AppColors.emerald,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.1,
-                ),
-              ),
-              SizedBox(height: 3),
-              Text(
-                'Teacher Portal',
-                style: TextStyle(color: AppColors.muted, fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-        IconButton(
-          tooltip: 'Notifications',
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('You are all caught up!')),
-            );
-          },
-          icon: const Icon(
-            Icons.notifications_none_rounded,
-            color: AppColors.emerald,
-            size: 28,
-          ),
-        ),
-        CircleAvatar(
-          backgroundColor: AppColors.emerald.withValues(alpha: 0.12),
-          child: const Icon(Icons.person_outline_rounded, color: AppColors.emerald),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildWelcomeCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: AppColors.emerald,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.emerald.withValues(alpha: 0.12),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -12,
-            top: -12,
-            child: Icon(
-              Icons.auto_awesome,
-              size: 105,
-              color: Colors.white.withValues(alpha: 0.07),
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(30),
-                ),
-                child: const Text(
-                  'TEACHER DASHBOARD',
-                  style: TextStyle(
-                    color: AppColors.goldSoft,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              const Text(
-                'Assalamu Alaikum,',
-                style: TextStyle(color: Colors.white70, fontSize: 15),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                _name.isEmpty ? 'Teacher 👋' : '$_name 👋',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 27,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Every lesson is an opportunity to inspire a love for the Quran.',
-                style: TextStyle(
-                  color: AppColors.emerald.withValues(alpha: 0.1),
-                  fontSize: 13,
-                  height: 1.6,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Row(
+    return FutureBuilder<String?>(
+      future: ApiAuthService.instance.getCurrentName(),
+      builder: (context, snap) {
+        final name = (snap.data ?? '').trim();
+        return Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
-                    Icons.calendar_today_outlined,
-                    color: AppColors.gold,
-                    size: 17,
+                  const Text(
+                    'Teacher Portal',
+                    style: TextStyle(color: AppColors.muted, fontSize: 13),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _todayDate(),
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                  const SizedBox(height: 2),
+                  Text(
+                    name.isEmpty ? _name : name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.ink,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
               ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatistics() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final int columns = constraints.maxWidth >= 600 ? 4 : 2;
-        final double itemWidth =
-            (constraints.maxWidth - (columns - 1) * 12) / columns;
-
-        final items = [
-          _StatData(
-            title: 'Students',
-            value: '$_students',
-            detail: 'Enrolled learners',
-            icon: Icons.groups_2_outlined,
-            color: AppColors.emerald,
-          ),
-          _StatData(
-            title: 'Active Courses',
-            value: '$_courses',
-            detail: 'Currently teaching',
-            icon: Icons.menu_book_rounded,
-            color: AppColors.gold,
-          ),
-          _StatData(
-            title: 'Assignments',
-            value: '$_pending',
-            detail: 'Awaiting review',
-            icon: Icons.assignment_outlined,
-            color: AppColors.secondaryGreen,
-          ),
-          _StatData(
-            title: 'Quizzes',
-            value: '$_quizzes',
-            detail: 'Created by you',
-            icon: Icons.quiz_outlined,
-            color: AppColors.goldSoft,
-          ),
-        ];
-
-        return Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: items.map((item) {
-            return SizedBox(
-              width: itemWidth,
-              child: _StatisticsCard(data: item),
-            );
-          }).toList(),
+            ),
+            Material(
+              color: Colors.white,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => showNotificationsSheet(context),
+                child: const SizedBox(
+                  width: 42,
+                  height: 42,
+                  child: Icon(
+                    Icons.notifications_rounded,
+                    color: AppColors.emerald,
+                    size: 20,
+                    semanticLabel: 'Notifications',
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
   }
 
-  Widget _buildClassCard(Map<String, String> item) {
-    final icon = switch (item['icon']) {
-      'school' => Icons.school_outlined,
-      'menu_book' => Icons.menu_book_rounded,
-      _ => Icons.book_outlined,
-    };
-
+  Widget _buildWelcomeCard() {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.border),
+        color: AppColors.emerald,
+        borderRadius: BorderRadius.circular(20),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: AppColors.paleYellow,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(icon, color: AppColors.emerald, size: 25),
-          ),
-          const SizedBox(width: 13),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item['title']!,
-                  style: const TextStyle(
-                    color: AppColors.ink,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  item['time']!,
-                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  item['students']!,
-                  style: const TextStyle(
-                    color: AppColors.emerald,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+          const Text(
+            'TEACHER DASHBOARD',
+            style: TextStyle(
+              color: AppColors.gold,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.5,
             ),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.emerald,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(0, 38),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+          const SizedBox(height: 8),
+          Text(
+            _pending == 0
+                ? 'All submissions are reviewed. Well done!'
+                : 'You have $_pending submission${_pending == 1 ? '' : 's'} '
+                      'waiting for review.',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              height: 1.35,
             ),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const TeacherCourseManagerScreen(),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: () => _open(const TeacherAssignmentsScreen()),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.gold,
+                  foregroundColor: AppColors.emeraldDark,
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                icon: const Icon(Icons.arrow_forward, size: 16),
+                label: const Text('Review now'),
               ),
-            ),
-            child: const Text('Manage'),
+              OutlinedButton.icon(
+                onPressed: () => _open(const TeacherLessonManagerScreen()),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white),
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('New lesson'),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildRecentActivity() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border),
+  Widget _stat(IconData icon, int value, String label, String caption,
+      Widget page) {
+    return Expanded(
+      child: TCard(
+        onTap: () => _open(page),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TIconBox(icon, size: 34),
+            const SizedBox(height: 12),
+            Text(
+              '$value',
+              style: const TextStyle(
+                color: AppColors.ink,
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: const TextStyle(
+                color: AppColors.ink,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              caption,
+              style: const TextStyle(color: AppColors.muted, fontSize: 11),
+            ),
+          ],
+        ),
       ),
-      child: Column(
-        children: _activities.asMap().entries.map((entry) {
-          final item = entry.value;
-          final isLast = entry.key == _activities.length - 1;
+    );
+  }
 
-          final icon = switch (item['icon']) {
-            'trending_up' => Icons.trending_up_rounded,
-            'event' => Icons.event_outlined,
-            _ => Icons.assignment_outlined,
-          };
+  Widget _buildStatistics() {
+    return Column(
+      children: [
+        Row(
+          children: [
+            _stat(Icons.groups_rounded, _students, 'Students',
+                'Enrolled learners', const TeacherStudentsScreen()),
+            const SizedBox(width: 12),
+            _stat(Icons.school_rounded, _courses, 'Active Courses',
+                'Currently teaching', const TeacherCoursesScreen()),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            _stat(Icons.assignment_rounded, _pending, 'Assignments',
+                'Awaiting review', const TeacherAssignmentsScreen()),
+            const SizedBox(width: 12),
+            _stat(Icons.help_outline_rounded, _quizzes, 'Quizzes',
+                'Created by you', const TeacherQuizScreen()),
+          ],
+        ),
+      ],
+    );
+  }
 
-          return Padding(
-            padding: EdgeInsets.only(bottom: isLast ? 0 : 20),
+  Widget _buildRecentActivity() {
+    if (_activities.isEmpty) {
+      return const TCard(
+        child: Text(
+          'No recent activity yet.',
+          style: TextStyle(color: AppColors.muted, fontSize: 12),
+        ),
+      );
+    }
+    return Column(
+      children: [
+        for (final a in _activities.take(3)) ...[
+          TCard(
+            padding: const EdgeInsets.all(12),
+            onTap: () => _open(const TeacherStudentsScreen()),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: AppColors.paleYellow,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(icon, color: AppColors.emerald, size: 21),
-                ),
+                const TIconBox(Icons.person_rounded),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        item['title']!,
+                        a['subtitle'] ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: AppColors.ink,
-                          fontWeight: FontWeight.bold,
                           fontSize: 13,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 2),
                       Text(
-                        item['subtitle']!,
+                        [a['title'] ?? '', a['time'] ?? '']
+                            .where((e) => e.isNotEmpty)
+                            .join(' • '),
                         style: const TextStyle(
                           color: AppColors.muted,
-                          fontSize: 12,
-                          height: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        item['time']!,
-                        style: const TextStyle(
-                          color: AppColors.gold,
                           fontSize: 11,
-                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
                   ),
                 ),
+                const Icon(Icons.chevron_right, color: AppColors.muted),
               ],
             ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildFooter() {
-    return const Center(
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 8),
-        child: Text(
-          'Made with care for Quran education',
-          style: TextStyle(color: AppColors.muted, fontSize: 11),
-        ),
-      ),
-    );
-  }
-
-  String _todayDate() {
-    final now = DateTime.now();
-    const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
-    ];
-
-    return '${months[now.month - 1]} ${now.day}, ${now.year}';
-  }
-}
-
-class _SectionHeading extends StatelessWidget {
-  final String title;
-  final String subtitle;
-
-  const _SectionHeading({required this.title, required this.subtitle});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            color: AppColors.emerald,
-            fontSize: 19,
-            fontWeight: FontWeight.bold,
           ),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          subtitle,
-          style: const TextStyle(color: AppColors.muted, fontSize: 12),
-        ),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildWorkspace() {
+    final items = <(IconData, String, Widget)>[
+      (Icons.edit_note_rounded, 'Manage courses', const TeacherCourseManagerScreen()),
+      (Icons.library_books_rounded, 'Lessons', const TeacherLessonManagerScreen()),
+      (Icons.fact_check_rounded, 'Attendance', const TeacherAttendanceScreen()),
+      (Icons.grading_rounded, 'Grading', const TeacherAssignmentManagerScreen()),
+      (Icons.help_outline_rounded, 'Quizzes', const TeacherQuizScreen()),
+      (Icons.leaderboard_rounded, 'Results', const TeacherResultsScreen()),
+      (Icons.insights_rounded, 'Progress', const TeacherProgressScreen()),
+      (Icons.menu_book_rounded, 'Quran', const SurahListScreen()),
+    ];
+    return GridView.count(
+      crossAxisCount: 4,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 10,
+      crossAxisSpacing: 10,
+      childAspectRatio: 0.82,
+      children: [
+        for (final it in items)
+          TCard(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+            onTap: () => _open(it.$3),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TIconBox(it.$1, size: 36),
+                const SizedBox(height: 8),
+                Text(
+                  it.$2,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  style: const TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }
 }
 
-class _StatData {
-  final String title;
-  final String value;
-  final String detail;
-  final IconData icon;
-  final Color color;
-
-  const _StatData({
-    required this.title,
-    required this.value,
-    required this.detail,
-    required this.icon,
-    required this.color,
-  });
-}
-
-class _StatisticsCard extends StatelessWidget {
-  final _StatData data;
-
-  const _StatisticsCard({required this.data});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: data.color.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(data.icon, color: data.color, size: 22),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            data.value,
-            style: const TextStyle(
-              color: AppColors.emerald,
-              fontSize: 27,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            data.title,
-            style: const TextStyle(
-              color: AppColors.ink,
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            data.detail,
-            style: const TextStyle(color: AppColors.muted, fontSize: 10),
-          ),
-        ],
-      ),
-    );
-  }
-}

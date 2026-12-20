@@ -1,97 +1,53 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../config/api_config.dart';
+import '../firebase/fb.dart';
 
 class ApiCourseRequestService {
   ApiCourseRequestService._();
 
   static final instance = ApiCourseRequestService._();
 
-  Future<String> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in again.');
-    }
-
-    return token;
+  Future<List<Map<String, dynamic>>> _join(
+    List<Map<String, dynamic>> rows,
+  ) async {
+    final users = await Fb.usersById(rows.map((r) => r['teacher_id']));
+    rows.sort(Fb.byIdDesc);
+    return [
+      for (final r in rows)
+        {
+          ...r,
+          'teacher_name': users[Fb.toInt(r['teacher_id'])]?['full_name'] ?? 'Teacher',
+          'teacher_email': users[Fb.toInt(r['teacher_id'])]?['email'] ?? '',
+        },
+    ];
   }
 
-  Future<Map<String, String>> _headers() async {
-    return {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer ${await _getToken()}',
-    };
-  }
-
-  // Teacher submits a new course request
   Future<String> submitRequest({
     required String title,
     required String description,
     required String level,
   }) async {
-    final response = await http
-        .post(
-          Uri.parse('${ApiConfig.baseUrl}/api/course-requests'),
-          headers: await _headers(),
-          body: jsonEncode({
-            'title': title,
-            'description': description,
-            'level': level,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 201 && data['success'] == true) {
-      return data['message'] ?? 'Request submitted successfully.';
-    }
-
-    throw Exception(data['message'] ?? 'Could not submit request.');
+    await Fb.requireRole(['teacher']);
+    if (title.trim().isEmpty) throw Exception('Course title is required.');
+    await Fb.insert('course_requests', {
+      'teacher_id': await Fb.myId(),
+      'title': title.trim(),
+      'description': description.trim(),
+      'level': level,
+      'status': 'pending',
+    });
+    await Fb.log('course_request', 'Requested new course "${title.trim()}"');
+    return 'Request submitted successfully.';
   }
 
-  // Teacher views own requests
   Future<List<Map<String, dynamic>>> getMine() async {
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/course-requests/mine'),
-          headers: await _headers(),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 200 && data['success'] == true) {
-      return List<Map<String, dynamic>>.from(data['requests']);
-    }
-
-    throw Exception(data['message'] ?? 'Could not load requests.');
+    final rows = await Fb.where('course_requests', 'teacher_id', await Fb.myId());
+    return _join(rows);
   }
 
-  // Admin views all requests
   Future<List<Map<String, dynamic>>> getAllRequests() async {
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/course-requests/admin/all'),
-          headers: await _headers(),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 200 && data['success'] == true) {
-      return List<Map<String, dynamic>>.from(data['requests']);
-    }
-
-    throw Exception(data['message'] ?? 'Could not load course requests.');
+    await Fb.requireRole(['admin']);
+    return _join(await Fb.all('course_requests'));
   }
 
-  // Admin approves or rejects
   Future<String> updateStatus({
     required int requestId,
     required String status,
@@ -99,23 +55,38 @@ class ApiCourseRequestService {
     if (!['approved', 'rejected'].contains(status)) {
       throw Exception('Invalid request status.');
     }
-
-    final response = await http
-        .patch(
-          Uri.parse(
-            '${ApiConfig.baseUrl}/api/course-requests/admin/$requestId/status',
-          ),
-          headers: await _headers(),
-          body: jsonEncode({'status': status}),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 200 && data['success'] == true) {
-      return data['message'] ?? 'Request updated successfully.';
+    await Fb.requireRole(['admin']);
+    final req = await Fb.getById('course_requests', requestId);
+    if (req == null) throw Exception('Request not found.');
+    if (req['status'] != 'pending') {
+      throw Exception('This request has already been reviewed.');
     }
 
-    throw Exception(data['message'] ?? 'Could not update request.');
+    int? courseId;
+    if (status == 'approved') {
+      final course = await Fb.insert('courses', {
+        'teacher_id': req['teacher_id'],
+        'title': req['title'],
+        'description': req['description'] ?? '',
+        'level': req['level'] ?? 'Beginner',
+        'status': 'published',
+      });
+      courseId = Fb.toInt(course['id']);
+    }
+    await Fb.update('course_requests', requestId, {
+      'status': status,
+      'course_id': courseId,
+      'reviewed_by': await Fb.myId(),
+      'reviewed_at': Fb.nowIso(),
+    });
+    await Fb.notify(
+      Fb.toInt(req['teacher_id']),
+      'Course request $status',
+      'Your request for "${req['title']}" was $status.',
+    );
+    await Fb.log('course_request_$status', 'Course request "${req['title']}" $status');
+    return status == 'approved'
+        ? 'Request approved and course created.'
+        : 'Request rejected.';
   }
 }

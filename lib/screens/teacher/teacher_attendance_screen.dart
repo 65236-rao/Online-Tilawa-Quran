@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_brand.dart';
 import '../../services/api/api_teacher_course_service.dart';
 import '../../services/api/api_attendance_service.dart';
+import '../../services/api/api_enrollment_service.dart';
 
 const Color _green = Color(0xFF123D32);
 const Color _cream = Color(0xFFF7F3E9);
@@ -62,27 +63,43 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
     final cid = _selectedCourseData?['id'];
     if (cid == null) return;
     try {
-      final records =
-          await ApiAttendanceService.instance.getForCourse(cid);
+      // Roster comes from approved enrollments so a teacher can mark
+      // attendance even when no records exist yet for this course.
+      final enrollments =
+          await ApiEnrollmentService.instance.getEnrollmentsForTeacher();
       final roster = <Map<String, String>>[];
       final seen = <int>{};
-      for (final r in records) {
-        final sid = r['student_id'];
+      for (final e in enrollments) {
+        if ((e['course_id'] as num?)?.toInt() != cid) continue;
+        final status = (e['status'] ?? '').toString();
+        if (status != 'approved' && status != 'completed') continue;
+        final sid = e['student_id'];
         if (sid == null || seen.contains(sid)) continue;
         seen.add(sid);
         roster.add({
-          'name': (r['student_name'] ?? 'Student').toString(),
+          'name': (e['student_name'] ?? 'Student').toString(),
           'id': sid.toString(),
         });
       }
+
+      // Overlay previously saved statuses for the selected date only.
       final saved = <String, String>{};
-      for (final r in records) {
-        final status = (r['status'] ?? '').toString();
-        final sid = r['student_id']?.toString() ?? '';
-        if (sid.isNotEmpty && status.isNotEmpty) {
-          saved[sid] = _mapStatus(status);
+      try {
+        final records =
+            await ApiAttendanceService.instance.getForCourse(cid);
+        final dateStr = _formatDateForApi(_selectedDate);
+        for (final r in records) {
+          final recordDate =
+              (r['attendance_date'] ?? '').toString().substring(0, 10);
+          if (recordDate != dateStr) continue;
+          final status = (r['status'] ?? '').toString();
+          final sid = r['student_id']?.toString() ?? '';
+          if (sid.isNotEmpty && status.isNotEmpty) {
+            saved[sid] = _mapStatus(status);
+          }
         }
-      }
+      } catch (_) {}
+
       if (!mounted) return;
       setState(() {
         _students
@@ -123,10 +140,14 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
     }
     String msg;
     try {
+      var savedCount = 0;
       for (final s in _students) {
         final sid = int.tryParse(s['id'] ?? '');
         if (sid == null) continue;
-        final status = _attendance[s['id']!] ?? 'Absent';
+        // Only persist students the teacher explicitly marked; leave
+        // unmarked students unrecorded instead of defaulting to absent.
+        final status = _attendance[s['id']!];
+        if (status == null) continue;
         await ApiAttendanceService.instance.markAttendance(
           courseId: cid,
           studentId: sid,
@@ -134,8 +155,11 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
           status: _mapToDbStatus(status),
           remarks: '',
         );
+        savedCount++;
       }
-      msg = 'Attendance saved.';
+      msg = savedCount == 0
+          ? 'No attendance marked yet.'
+          : 'Attendance saved.';
     } catch (_) {
       msg = 'Could not save attendance. Please try again.';
     }

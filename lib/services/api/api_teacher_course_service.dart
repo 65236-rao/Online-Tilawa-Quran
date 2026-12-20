@@ -1,44 +1,44 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../config/api_config.dart';
+import '../firebase/fb.dart';
+import 'api_courses_service.dart';
 
 class ApiTeacherCourseService {
   ApiTeacherCourseService._();
 
   static final instance = ApiTeacherCourseService._();
 
-  Future<Map<String, String>> _headers() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in again.');
-    }
-
-    return {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer $token',
-    };
-  }
-
+  /// Teacher: own courses. Admin: all courses.
   Future<List<Map<String, dynamic>>> getMine() async {
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/courses/mine'),
-          headers: await _headers(),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 200 && data['success'] == true) {
-      return List<Map<String, dynamic>>.from(data['courses']);
+    final role = await Fb.myRole();
+    final myId = await Fb.myId();
+    List<Map<String, dynamic>> rows;
+    if (role == 'admin') {
+      rows = await Fb.all('courses');
+    } else if (role == 'teacher') {
+      rows = await Fb.where('courses', 'teacher_id', myId);
+    } else {
+      throw Exception('Only teachers and admins can manage courses.');
     }
-
-    throw Exception(data['message'] ?? 'Could not load courses.');
+    rows.sort(Fb.byIdDesc);
+    // Live counts so course cards show real numbers.
+    final counts = await Future.wait([
+      for (final c in rows)
+        Future.wait([
+          Fb.where('lessons', 'course_id', Fb.toInt(c['id'])),
+          Fb.where('enrollments', 'course_id', Fb.toInt(c['id'])),
+        ]).catchError((_) => <List<Map<String, dynamic>>>[[], []]),
+    ]);
+    for (var i = 0; i < rows.length; i++) {
+      final enr = counts[i][1];
+      rows[i] = {
+        ...rows[i],
+        'lesson_count': counts[i][0].length,
+        'student_count': enr
+            .where((e) => e['status'] == 'approved' || e['status'] == 'completed')
+            .length,
+        'pending_count': enr.where((e) => e['status'] == 'pending').length,
+      };
+    }
+    return ApiCoursesService.withTeacherNames(rows);
   }
 
   Future<void> create({
@@ -47,26 +47,20 @@ class ApiTeacherCourseService {
     required String level,
     int? teacherId,
   }) async {
-    final response = await http
-        .post(
-          Uri.parse('${ApiConfig.baseUrl}/api/courses'),
-          headers: await _headers(),
-          body: jsonEncode({
-            'title': title,
-            'description': description,
-            'level': level,
-            'teacher_id': teacherId,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode < 200 ||
-        response.statusCode >= 300 ||
-        data['success'] != true) {
-      throw Exception(data['message'] ?? 'Could not create course.');
+    final role = await Fb.myRole();
+    if (role != 'teacher' && role != 'admin') {
+      throw Exception('Only teachers and admins can create courses.');
     }
+    if (title.trim().isEmpty) throw Exception('Course title is required.');
+    final owner = role == 'admin' ? teacherId : await Fb.myId();
+    await Fb.insert('courses', {
+      'teacher_id': owner,
+      'title': title.trim(),
+      'description': description.trim(),
+      'level': level,
+      'status': role == 'admin' ? 'published' : 'draft',
+    });
+    await Fb.log('course_created', 'Created course "${title.trim()}"');
   }
 
   Future<void> update({
@@ -77,26 +71,24 @@ class ApiTeacherCourseService {
     required String status,
     int? teacherId,
   }) async {
-    final response = await http
-        .put(
-          Uri.parse('${ApiConfig.baseUrl}/api/courses/$id'),
-          headers: await _headers(),
-          body: jsonEncode({
-            'title': title,
-            'description': description,
-            'level': level,
-            'status': status,
-            'teacher_id': teacherId,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode < 200 ||
-        response.statusCode >= 300 ||
-        data['success'] != true) {
-      throw Exception(data['message'] ?? 'Could not update course.');
+    final role = await Fb.myRole();
+    final existing = await Fb.getById('courses', id);
+    if (existing == null) throw Exception('Course not found.');
+    if (role == 'teacher' &&
+        Fb.toInt(existing['teacher_id']) != await Fb.myId()) {
+      throw Exception('You can only edit your own courses.');
     }
+    if (role != 'teacher' && role != 'admin') {
+      throw Exception('Not allowed.');
+    }
+    await Fb.update('courses', id, {
+      'title': title.trim(),
+      'description': description.trim(),
+      'level': level,
+      'status': status,
+      if (role == 'admin') 'teacher_id': teacherId ?? existing['teacher_id'],
+      'updated_at': Fb.nowIso(),
+    });
+    await Fb.log('course_updated', 'Updated course "${title.trim()}"');
   }
 }

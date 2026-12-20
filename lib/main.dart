@@ -1,16 +1,27 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import 'firebase_options.dart';
+import 'services/firebase/fb.dart';
+
+import 'screens/admin/admin_courses_screen.dart';
 import 'screens/admin/admin_enrollments_screen.dart';
 import 'screens/auth/account_screen.dart';
 import 'screens/auth/auth_screen.dart';
-import 'screens/courses/courses_screen.dart';
 import 'screens/home/home_screen.dart';
+import 'screens/student/student_results_screen.dart';
+import 'screens/student/student_my_courses_screen.dart';
 import 'screens/learning/public_learning_screen.dart';
 import 'screens/quran/surah_list_screen.dart';
 import 'screens/splash/splash_screen.dart';
-import 'screens/teacher/teacher_hub_screen.dart';
+import 'screens/teacher/teacher_assignments_screen.dart';
+import 'screens/teacher/teacher_courses_screen.dart';
+import 'screens/teacher/teacher_dashboard_screen.dart';
+import 'screens/teacher/teacher_progress_screen.dart';
 import 'screens/welcome/welcome_screen.dart';
 import 'services/api/api_auth_service.dart';
 import 'services/user_state_service.dart';
@@ -18,8 +29,19 @@ import 'theme/app_brand.dart';
 import 'theme/app_theme.dart';
 import 'theme/brand_mark.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  // Wait until Firebase has restored a saved login (if any).
+  try {
+    await FirebaseAuth.instance
+        .authStateChanges()
+        .first
+        .timeout(const Duration(seconds: 5));
+    // Sessions from before the security rules need their uid link.
+    final prefs = await SharedPreferences.getInstance();
+    await Fb.ensureUidMap(int.tryParse(prefs.getString('api_user_id') ?? '') ?? 0);
+  } catch (_) {}
   runApp(const MyApp());
 }
 
@@ -182,14 +204,23 @@ class _MainShellState extends State<MainShell> {
   late final Widget _home = HomeScreen(
     onOpenQuranTab: () => setState(() => _index = 1),
     onOpenCoursesTab: () => setState(() => _index = 2),
+    onOpenResultsTab: () => setState(() => _index = 3),
   );
+  final Widget _results = const StudentResultsScreen(asTab: true);
 
   Widget get _quran =>
       SurahListScreen(showSignIn: _isGuest, onSignIn: widget.onOpenSignIn);
-  final Widget _courses = const CoursesScreen();
-  final Widget _publicLearning = const PublicLearningScreen();
-  final Widget _teacher = const TeacherHubScreen();
+  final Widget _courses = const StudentMyCoursesScreen(asTab: true);
+  Widget get _publicLearning =>
+      PublicLearningScreen(onSignIn: widget.onOpenSignIn);
+  final Widget _teacher = const TeacherDashboardScreen();
+  final Widget _teacherCourses = const TeacherCoursesScreen();
+  final Widget _teacherStudents = const TeacherProgressScreen();
+  final Widget _teacherTasks = const TeacherAssignmentsScreen();
   final Widget _admin = const AdminEnrollmentsScreen();
+  final Widget _adminApprovals = const AdminApprovalsScreen();
+  final Widget _adminCourses = const AdminCoursesScreen();
+  final Widget _adminProgress = const AdminProgressScreen();
 
   late final Widget _account = AccountScreen(
     role: widget.role,
@@ -233,14 +264,14 @@ class _MainShellState extends State<MainShell> {
     final role = _parseRole(widget.role);
     switch (role) {
       case _UserRole.student:
-        return [_home, _quran, _courses, _account];
+        return [_home, _quran, _courses, _results, _account];
 
       case _UserRole.teacher:
-        return [_teacher, _quran, _account];
+        return [_teacher, _teacherCourses, _teacherStudents, _teacherTasks, _account];
 
       case _UserRole.admin:
         debugPrint('🔐 [MainShell] _pages: returning admin pages (AdminEnrollmentsScreen)');
-        return [_admin, _quran, _account];
+        return [_admin, _adminApprovals, _adminCourses, _adminProgress, _account];
     }
   }
 
@@ -265,19 +296,24 @@ class _MainShellState extends State<MainShell> {
       case _UserRole.student:
         return const [
           NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard),
             label: 'Home',
           ),
           NavigationDestination(
-            icon: Icon(Icons.auto_stories_outlined),
-            selectedIcon: Icon(Icons.auto_stories),
+            icon: Icon(Icons.book_outlined),
+            selectedIcon: Icon(Icons.book),
             label: 'Quran',
           ),
           NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book),
+            icon: Icon(Icons.school_outlined),
+            selectedIcon: Icon(Icons.school),
             label: 'Courses',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.bar_chart_outlined),
+            selectedIcon: Icon(Icons.bar_chart),
+            label: 'Results',
           ),
           NavigationDestination(
             icon: Icon(Icons.person_outline),
@@ -289,14 +325,24 @@ class _MainShellState extends State<MainShell> {
       case _UserRole.teacher:
         return const [
           NavigationDestination(
-            icon: Icon(Icons.school_outlined),
-            selectedIcon: Icon(Icons.school),
-            label: 'Teacher',
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard),
+            label: 'Dashboard',
           ),
           NavigationDestination(
-            icon: Icon(Icons.auto_stories_outlined),
-            selectedIcon: Icon(Icons.auto_stories),
-            label: 'Quran',
+            icon: Icon(Icons.school_outlined),
+            selectedIcon: Icon(Icons.school),
+            label: 'Courses',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.groups_outlined),
+            selectedIcon: Icon(Icons.groups),
+            label: 'Students',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.assignment_outlined),
+            selectedIcon: Icon(Icons.assignment),
+            label: 'Tasks',
           ),
           NavigationDestination(
             icon: Icon(Icons.person_outline),
@@ -308,14 +354,24 @@ class _MainShellState extends State<MainShell> {
       case _UserRole.admin:
         return const [
           NavigationDestination(
-            icon: Icon(Icons.admin_panel_settings_outlined),
-            selectedIcon: Icon(Icons.admin_panel_settings),
-            label: 'Admin',
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard),
+            label: 'Overview',
           ),
           NavigationDestination(
-            icon: Icon(Icons.auto_stories_outlined),
-            selectedIcon: Icon(Icons.auto_stories),
-            label: 'Quran',
+            icon: Icon(Icons.check_circle_outline),
+            selectedIcon: Icon(Icons.check_circle),
+            label: 'Approvals',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.school_outlined),
+            selectedIcon: Icon(Icons.school),
+            label: 'Courses',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.bar_chart_outlined),
+            selectedIcon: Icon(Icons.bar_chart),
+            label: 'Progress',
           ),
           NavigationDestination(
             icon: Icon(Icons.person_outline),

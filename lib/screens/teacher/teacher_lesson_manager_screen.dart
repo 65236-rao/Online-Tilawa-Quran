@@ -1,5 +1,8 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../services/api/api_notification_service.dart';
 import '../../services/api/api_teacher_course_service.dart';
 import '../../services/api/api_lesson_service.dart';
 import '../lessons/lesson_editor_dialog.dart';
@@ -220,6 +223,258 @@ class _TeacherCourseLessonsScreenState
     }
   }
 
+  Future<void> _announce() async {
+    final titleController = TextEditingController();
+    final messageController = TextEditingController();
+
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Announce to students'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleController,
+                decoration: const InputDecoration(labelText: 'Title'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: messageController,
+                decoration: const InputDecoration(labelText: 'Message'),
+                maxLines: 3,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Send'),
+          ),
+        ],
+      ),
+    );
+    if (sent != true) return;
+
+    final title = titleController.text.trim();
+    final message = messageController.text.trim();
+    if (title.isEmpty || message.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Title and message are required.')),
+      );
+      return;
+    }
+
+    try {
+      final count = await ApiNotificationService.instance.announceToCourse(
+        courseId: widget.courseId,
+        title: title,
+        message: message,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Announcement sent to $count student(s).')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not send announcement: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _moveLesson(int index, int direction) async {
+    final target = index + direction;
+    if (target < 0 || target >= _lessons.length) return;
+
+    final reordered = List<Map<String, dynamic>>.from(_lessons);
+    final item = reordered.removeAt(index);
+    reordered.insert(target, item);
+
+    try {
+      await ApiLessonService.instance.reorderLessons(
+        courseId: widget.courseId,
+        lessonIds: reordered
+            .map((l) => (l['id'] as num).toInt())
+            .toList(),
+      );
+      setState(() => _lessons = reordered);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not reorder lessons: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _addMaterialLink(Map<String, dynamic> lesson) async {
+    final titleController = TextEditingController();
+    final urlController = TextEditingController();
+    String kind = 'link';
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Add material'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: kind,
+                  decoration: const InputDecoration(labelText: 'Type'),
+                  items: const [
+                    DropdownMenuItem(value: 'link', child: Text('Link')),
+                    DropdownMenuItem(value: 'note', child: Text('Note')),
+                    DropdownMenuItem(value: 'pdf', child: Text('PDF (URL)')),
+                  ],
+                  onChanged: (v) => setDialogState(() => kind = v ?? 'link'),
+                ),
+                TextField(
+                  controller: titleController,
+                  decoration: const InputDecoration(labelText: 'Title'),
+                ),
+                if (kind != 'note')
+                  TextField(
+                    controller: urlController,
+                    decoration: const InputDecoration(labelText: 'URL'),
+                    keyboardType: TextInputType.url,
+                  )
+                else
+                  TextField(
+                    controller: urlController,
+                    decoration: const InputDecoration(labelText: 'Note text'),
+                    maxLines: 3,
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != true) return;
+
+    final title = titleController.text.trim();
+    final url = urlController.text.trim();
+    if (title.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Title is required.')),
+      );
+      return;
+    }
+
+    try {
+      await ApiLessonService.instance.addLessonMaterial(
+        lessonId: (lesson['id'] as num).toInt(),
+        type: kind,
+        title: title,
+        url: url.isEmpty ? null : url,
+      );
+      await _loadLessons();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Material added.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not add material: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _uploadMaterial(Map<String, dynamic> lesson) async {
+    final file = await FilePicker.pickFile(
+      dialogTitle: 'Select material file',
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'mp3', 'm4a', 'mp4'],
+    );
+    if (file == null) return;
+    if (file.path == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not read the selected file.')),
+      );
+      return;
+    }
+
+    try {
+      await ApiLessonService.instance.uploadLessonMaterial(
+        lessonId: (lesson['id'] as num).toInt(),
+        filePath: file.path!,
+        fileName: file.name,
+        title: file.name,
+      );
+      await _loadLessons();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('File uploaded successfully.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Upload failed: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteMaterial(Map<String, dynamic> material) async {
+    final id = material['id'];
+    if (id == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete material?'),
+        content: Text('Remove "${material['title'] ?? 'this material'}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ApiLessonService.instance.deleteLessonMaterial((id as num).toInt());
+      await _loadLessons();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not delete material: $error')),
+        );
+      }
+    }
+  }
+
   void _showLessonDetails(Map<String, dynamic> lesson) {
     final materials = (lesson['materials'] as List?) ?? [];
     showDialog<void>(
@@ -257,14 +512,21 @@ class _TeacherCourseLessonsScreenState
                           (material['type'] ?? '').toString().toUpperCase(),
                           style: const TextStyle(fontSize: 12),
                         ),
-                        trailing: (material['url'] ?? '').toString().isNotEmpty
-                            ? IconButton(
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if ((material['url'] ?? '').toString().isNotEmpty)
+                              IconButton(
                                 icon: const Icon(Icons.open_in_new, size: 18),
-                                onPressed: () {
-                                  // TODO: Open URL
-                                },
-                              )
-                            : null,
+                                onPressed: () => _openMaterialUrl(
+                                    context, material['url']?.toString() ?? ''),
+                              ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                              onPressed: () => _deleteMaterial(material),
+                            ),
+                          ],
+                        ),
                       )),
                 ],
               ],
@@ -276,9 +538,36 @@ class _TeacherCourseLessonsScreenState
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Close'),
           ),
+          TextButton.icon(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _addMaterialLink(lesson);
+            },
+            icon: const Icon(Icons.add_link, size: 18),
+            label: const Text('Add link/note'),
+          ),
+          TextButton.icon(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _uploadMaterial(lesson);
+            },
+            icon: const Icon(Icons.upload_file, size: 18),
+            label: const Text('Upload file'),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _openMaterialUrl(BuildContext context, String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open this material.')),
+        );
+      }
+    }
   }
 
   IconData _materialIcon(String type) {
@@ -310,6 +599,13 @@ class _TeacherCourseLessonsScreenState
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: Text('Lessons · ${widget.courseTitle}'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.campaign_outlined),
+            tooltip: 'Announce to students',
+            onPressed: _announce,
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _addLesson(context),
@@ -362,28 +658,59 @@ class _TeacherCourseLessonsScreenState
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (value) {
-                          if (value == 'edit') {
-                            _editLesson(context, lesson);
-                          } else if (value == 'delete') {
-                            _deleteLesson(context, lesson);
-                          } else if (value == 'view') {
-                            _showLessonDetails(lesson);
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(
-                            value: 'view',
-                            child: Text('View details'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.arrow_upward, size: 18),
+                            tooltip: 'Move up',
+                            onPressed: index > 0
+                                ? () => _moveLesson(index, -1)
+                                : null,
                           ),
-                          const PopupMenuItem(
-                            value: 'edit',
-                            child: Text('Edit'),
+                          IconButton(
+                            icon: const Icon(Icons.arrow_downward, size: 18),
+                            tooltip: 'Move down',
+                            onPressed: index < _lessons.length - 1
+                                ? () => _moveLesson(index, 1)
+                                : null,
                           ),
-                          const PopupMenuItem(
-                            value: 'delete',
-                            child: Text('Delete', style: TextStyle(color: Colors.red)),
+                          PopupMenuButton<String>(
+                            onSelected: (value) {
+                              if (value == 'edit') {
+                                _editLesson(context, lesson);
+                              } else if (value == 'delete') {
+                                _deleteLesson(context, lesson);
+                              } else if (value == 'view') {
+                                _showLessonDetails(lesson);
+                              } else if (value == 'material') {
+                                _addMaterialLink(lesson);
+                              } else if (value == 'upload') {
+                                _uploadMaterial(lesson);
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(
+                                value: 'view',
+                                child: Text('View details'),
+                              ),
+                              const PopupMenuItem(
+                                value: 'edit',
+                                child: Text('Edit'),
+                              ),
+                              const PopupMenuItem(
+                                value: 'material',
+                                child: Text('Add link/note material'),
+                              ),
+                              const PopupMenuItem(
+                                value: 'upload',
+                                child: Text('Upload file material'),
+                              ),
+                              const PopupMenuItem(
+                                value: 'delete',
+                                child: Text('Delete', style: TextStyle(color: Colors.red)),
+                              ),
+                            ],
                           ),
                         ],
                       ),

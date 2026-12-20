@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/app_theme.dart';
+
 import '../../services/api/api_enrollment_service.dart';
 import '../../services/api/api_lesson_service.dart';
 import '../../widgets/course_card.dart';
@@ -329,26 +331,18 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
             children: [
               _buildHero(),
-              const SizedBox(height: 28),
-              const SectionTitle(
-                title: 'Your Instructor',
-                subtitle: 'Learn with guidance and consistency',
-              ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               _buildInstructor(),
-              const SizedBox(height: 28),
-              const SectionTitle(
-                title: 'What You Will Learn',
-                subtitle: 'Build your knowledge one lesson at a time',
-              ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
+              const SectionTitle(title: 'What You Will Learn'),
+              const SizedBox(height: 10),
               _buildOutcomes(),
-              const SizedBox(height: 28),
+              const SizedBox(height: 20),
               SectionTitle(
                 title: 'Course Curriculum',
-                subtitle: '$_lessonCount lessons to explore',
+                actionText: '$_lessonCount lessons',
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
               _buildCurriculum(context),
               const SizedBox(height: 24),
               _buildLearningTip(),
@@ -368,96 +362,70 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
   }
 
   Widget _buildHero() {
+    final level = course.level.trim();
     return Container(
-      padding: const EdgeInsets.all(24),
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [appEmerald, Color(0xFF194637)],
-        ),
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: [
-          BoxShadow(
-            color: appEmerald.withValues(alpha: 0.14),
-            blurRadius: 22,
-            offset: const Offset(0, 9),
-          ),
-        ],
+        color: appEmerald,
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: appGold.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(30),
-                  border: Border.all(color: appGold.withValues(alpha: 0.4)),
-                ),
-                child: Text(
-                  course.category.toUpperCase(),
-                  style: const TextStyle(
-                    color: appGold,
-                    fontSize: 10,
-                    letterSpacing: 1,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              const Icon(Icons.auto_awesome_rounded, color: appGold),
-            ],
-          ),
-          const SizedBox(height: 24),
           Container(
-            width: 72,
-            height: 72,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.09),
-              borderRadius: BorderRadius.circular(22),
+              color: appGold,
+              borderRadius: BorderRadius.circular(20),
             ),
-            child: Icon(course.icon, color: appGold, size: 40),
+            child: Text(
+              level.isEmpty
+                  ? course.category
+                  : '${level[0].toUpperCase()}${level.substring(1)}',
+              style: const TextStyle(
+                color: AppColors.emeraldDark,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 10),
           Text(
             course.title,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 27,
-              height: 1.3,
-              fontWeight: FontWeight.w800,
+              fontSize: 22,
+              height: 1.25,
+              fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 12),
-          Text(
-            course.description,
-            style: const TextStyle(
-              color: Color(0xFFE0EBE4),
-              fontSize: 14,
-              height: 1.7,
+          if (course.description.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              course.description,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                height: 1.45,
+              ),
             ),
-          ),
-          const SizedBox(height: 22),
+          ],
+          const SizedBox(height: 10),
           Row(
             children: [
-              Expanded(
-                child: _HeroStat(
-                  icon: Icons.play_lesson_rounded,
-                  value: '$_lessonCount lessons',
-                ),
+              const Icon(Icons.play_arrow_rounded, color: appGold, size: 14),
+              const SizedBox(width: 4),
+              Text(
+                '$_lessonCount lessons',
+                style: const TextStyle(color: Colors.white, fontSize: 11),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _HeroStat(
-                  icon: Icons.schedule_rounded,
-                  value: course.duration,
-                ),
+              const SizedBox(width: 16),
+              const Icon(Icons.schedule_rounded, color: appGold, size: 14),
+              const SizedBox(width: 4),
+              Text(
+                course.duration,
+                style: const TextStyle(color: Colors.white, fontSize: 11),
               ),
             ],
           ),
@@ -468,17 +436,17 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
 
   Widget _buildInstructor() {
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE8E5DA)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Row(
         children: [
           Container(
-            width: 56,
-            height: 56,
+            width: 40,
+            height: 40,
             decoration: BoxDecoration(
               color: const Color(0xFFE5EFE8),
               borderRadius: BorderRadius.circular(17),
@@ -486,26 +454,26 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
             child: const Icon(
               Icons.person_rounded,
               color: appEmerald,
-              size: 32,
+              size: 22,
             ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  course.instructor,
-                  style: const TextStyle(
+                const Text(
+                  'Your Instructor',
+                  style: TextStyle(
                     color: appInk,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Guidance for your Quran learning journey.',
-                  style: TextStyle(color: appMuted, fontSize: 13, height: 1.5),
+                const SizedBox(height: 2),
+                Text(
+                  course.instructor,
+                  style: const TextStyle(color: appMuted, fontSize: 11),
                 ),
               ],
             ),
@@ -770,31 +738,3 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
   }
 }
 
-class _HeroStat extends StatelessWidget {
-  final IconData icon;
-  final String value;
-
-  const _HeroStat({required this.icon, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, color: appGold, size: 19),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            value,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}

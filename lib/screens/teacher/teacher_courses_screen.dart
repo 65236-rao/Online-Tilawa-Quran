@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../theme/app_brand.dart';
 import '../../theme/app_theme.dart';
 import '../../services/api/api_teacher_course_service.dart';
+import '../../services/firebase/fb.dart';
+import '../../widgets/tilawa_ui.dart';
+import 'teacher_course_manager_screen.dart';
 
 class TeacherCoursesScreen extends StatefulWidget {
   const TeacherCoursesScreen({super.key});
@@ -45,303 +47,100 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
     }
   }
 
+  Future<void> _manage() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const TeacherCourseManagerScreen(),
+      ),
+    );
+    if (mounted) _loadLive();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final totalStudents = _courses.fold<int>(
-      0,
-      (total, course) => total + (course['student_count'] as int? ?? 0),
-    );
-
     return Scaffold(
       backgroundColor: AppColors.ivory,
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 900),
-            child: Column(
-              children: [
-                _buildHeader(),
-                Expanded(
-                  child: _loading
-                      ? const Center(child: CircularProgressIndicator())
-                      : _loadError != null
-                      ? _buildLoadError()
-                      : SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildSummary(totalStudents),
-                        const SizedBox(height: 25),
-                        const Text(
-                          'My Courses',
-                          style: TextStyle(
-                            color: AppColors.emerald,
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                          ),
+        child: RefreshIndicator(
+          onRefresh: _loadLive,
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              TPageHeader(
+                'Your Courses',
+                subtitle: 'The courses you are teaching.',
+                showBack: Navigator.of(context).canPop(),
+                trailing: Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Material(
+                    color: AppColors.emerald,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: _manage,
+                      child: const SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Icon(
+                          Icons.add,
+                          color: Colors.white,
+                          semanticLabel: 'Create course',
                         ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Manage your classes and track progress.',
-                          style: TextStyle(color: AppColors.muted, fontSize: 13),
-                        ),
-                        const SizedBox(height: 18),
-                        Row(
-                          children: [
-                            const Text(
-                              'Course directory',
-                              style: TextStyle(
-                                color: AppColors.ink,
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              '${_courses.length} courses',
-                              style: const TextStyle(
-                                color: AppColors.muted,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        if (_courses.isEmpty)
-                          _buildEmptyState()
-                        else
-                          ..._courses.map(
-                            (course) => _buildCourseCard(context, course),
-                          ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.only(top: 80),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_loadError != null)
+                _buildLoadError()
+              else if (_courses.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: _buildEmptyState(),
+                )
+              else
+                for (final c in _courses)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: _courseTile(c),
+                  ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _buildHeader() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-      child: Row(
-        children: [
-          IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () => Navigator.of(context).maybePop(),
-            tooltip: 'Back',
-          ),
-          Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              color: AppColors.emerald,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(
-              Icons.menu_book_rounded,
-              color: Colors.white,
-              size: 25,
-            ),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppBrand.academyUpper,
-                  style: TextStyle(
-                    color: AppColors.emerald,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14,
-                    letterSpacing: 1,
-                  ),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  'Teacher Portal',
-                  style: TextStyle(color: AppColors.muted, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: AppColors.paleYellow,
-              borderRadius: BorderRadius.circular(30),
-            ),
-            child: const Text(
-              'COURSES',
-              style: TextStyle(
-                color: AppColors.emerald,
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0.8,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummary(int totalStudents) {
-    final averageProgress =
-        _courses.fold<double>(
-          0,
-          (sum, course) => sum + (course['progress'] as double? ?? 0.0),
-        ) /
-        (_courses.isEmpty ? 1 : _courses.length);
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.emerald,
-        borderRadius: BorderRadius.circular(22),
-      ),
+  Widget _courseTile(Map<String, dynamic> c) {
+    final status = (c['status'] ?? 'draft').toString();
+    final level = (c['level'] ?? '').toString();
+    final students = Fb.toInt(c['student_count']);
+    final lessons = Fb.toInt(c['lesson_count']);
+    final Widget chip = status == 'published'
+        ? const TChip('Published')
+        : status == 'pending'
+        ? TChip.warning('Pending')
+        : TChip(
+            '${status[0].toUpperCase()}${status.substring(1)}',
+            background: AppColors.border,
+            color: AppColors.ink,
+          );
+    return TCard(
+      onTap: () => _showCourseDetails(context, c),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'YOUR TEACHING OVERVIEW',
-            style: TextStyle(
-              color: AppColors.goldSoft,
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1,
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Knowledge shared is a lasting gift.',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: _buildSummaryItem(
-                  'Active courses',
-                  '${_courses.length}',
-                  Icons.menu_book_outlined,
-                ),
-              ),
-              Container(width: 1, height: 55, color: Colors.white24),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _buildSummaryItem(
-                  'Enrollments',
-                  '$totalStudents',
-                  Icons.groups_2_outlined,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          const Text(
-            'Average course progress',
-            style: TextStyle(color: Colors.white70, fontSize: 12),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: LinearProgressIndicator(
-                    value: averageProgress,
-                    minHeight: 7,
-                    backgroundColor: Colors.white24,
-                    valueColor: const AlwaysStoppedAnimation<Color>(AppColors.gold),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                '${(averageProgress * 100).round()}%',
-                style: const TextStyle(
-                  color: AppColors.goldSoft,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummaryItem(String label, String value, IconData icon) {
-    return Row(
-      children: [
-        Icon(icon, color: AppColors.goldSoft, size: 23),
-        const SizedBox(width: 9),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                value,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 23,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                label,
-                style: const TextStyle(color: Colors.white70, fontSize: 11),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCourseCard(BuildContext context, Map<String, dynamic> course) {
-    final progress = (course['progress'] as double? ?? 0.0).clamp(0.0, 1.0);
-    final studentCount = course['student_count'] as int? ?? 0;
-    final lessonCount = course['lesson_count'] as int? ?? 0;
-    final completedLessons = course['completed_lessons'] as int? ?? 0;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: AppColors.paleYellow,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.menu_book_rounded,
-                  color: AppColors.emerald,
-                  size: 25,
-                ),
+              const TIconBox(
+                Icons.menu_book_rounded,
+                size: 48,
+                background: AppColors.emerald,
+                color: AppColors.goldSoft,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -349,80 +148,68 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      (course['level'] ?? 'Quran Reading').toString(),
-                      style: const TextStyle(
-                        color: AppColors.gold,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      (course['title'] ?? 'Course').toString(),
+                      (c['title'] ?? 'Course').toString(),
                       style: const TextStyle(
                         color: AppColors.ink,
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
+                    if (level.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '${level[0].toUpperCase()}${level.substring(1)}',
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
+              chip,
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
           Row(
             children: [
-              const Icon(Icons.groups_outlined, color: AppColors.muted, size: 18),
-              const SizedBox(width: 7),
+              const Icon(Icons.groups_rounded, size: 16, color: AppColors.muted),
+              const SizedBox(width: 6),
               Text(
-                '$studentCount enrolled students',
+                '$students student${students == 1 ? '' : 's'}',
+                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+              const SizedBox(width: 18),
+              const Icon(Icons.play_arrow_rounded,
+                  size: 16, color: AppColors.muted),
+              const SizedBox(width: 4),
+              Text(
+                '$lessons lesson${lessons == 1 ? '' : 's'}',
                 style: const TextStyle(color: AppColors.muted, fontSize: 12),
               ),
               const Spacer(),
-              Text(
-                '${(progress * 100).round()}%',
-                style: const TextStyle(
-                  color: AppColors.emerald,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
+              InkWell(
+                onTap: () => _showCourseDetails(context, c),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Text(
+                        'Manage',
+                        style: TextStyle(
+                          color: AppColors.ink,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Icon(Icons.chevron_right,
+                          size: 18, color: AppColors.ink),
+                    ],
+                  ),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 9),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 7,
-              backgroundColor: AppColors.border,
-              valueColor: AlwaysStoppedAnimation<Color>(
-                progress >= 0.75 ? AppColors.emerald : AppColors.gold,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '$completedLessons of $lessonCount lessons',
-            style: const TextStyle(color: AppColors.muted, fontSize: 11),
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => _showCourseDetails(context, course),
-              icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-              label: const Text('View course details'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.emerald,
-                side: const BorderSide(color: AppColors.emerald),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
           ),
         ],
       ),
@@ -474,7 +261,7 @@ class _TeacherCoursesScreenState extends State<TeacherCoursesScreen> {
   );
 
   void _showCourseDetails(BuildContext context, Map<String, dynamic> course) {
-    final progress = (course['progress'] as double? ?? 0.0);
+    final progress = (course['progress'] as num?)?.toDouble() ?? 0.0;
     final studentCount = course['student_count'] as int? ?? 0;
     final lessonCount = course['lesson_count'] as int? ?? 0;
     final completedLessons = course['completed_lessons'] as int? ?? 0;

@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../theme/app_brand.dart';
 import '../../services/api/api_auth_service.dart';
 import '../../services/api/api_profile_service.dart';
+import '../../services/api/api_teacher_course_service.dart';
+import '../../services/api/api_enrollment_service.dart';
 
 const Color _green = Color(0xFF123D32);
 const Color _cream = Color(0xFFF7F3E9);
@@ -52,6 +54,30 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
         throw StateError('The signed-in user profile was not found.');
       }
       final profile = await ApiProfileService.instance.getProfile(userId);
+
+      // Real teaching stats: courses owned + distinct enrolled students.
+      var courseCount = 0;
+      var studentCount = 0;
+      final subjects = <String>{};
+      try {
+        final courses = await ApiTeacherCourseService.instance.getMine();
+        courseCount = courses.length;
+        for (final c in courses) {
+          final lvl = (c['level'] ?? '').toString().trim();
+          if (lvl.isNotEmpty) subjects.add(lvl);
+        }
+        final enrollments =
+            await ApiEnrollmentService.instance.getEnrollmentsForTeacher();
+        final ids = <dynamic>{};
+        for (final e in enrollments) {
+          final st = (e['status'] ?? '').toString();
+          if (st == 'approved' || st == 'completed') {
+            ids.add(e['student_id']);
+          }
+        }
+        studentCount = ids.length;
+      } catch (_) {}
+
       if (!mounted) return;
       final name = (profile['full_name'] ?? profile['name'] ?? '').toString();
       final email = (profile['email'] ?? '').toString();
@@ -62,8 +88,9 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
         _qualification = (profile['qualification'] ?? '').toString();
         _experience = (profile['experience'] ?? '').toString();
         _bio = (profile['bio'] ?? '').toString();
-        _subjects = <String>[];
-        _studentCount = _courseCount = 0;
+        _subjects = subjects.toList();
+        _studentCount = studentCount;
+        _courseCount = courseCount;
         _loading = false;
       });
     } catch (error, stackTrace) {

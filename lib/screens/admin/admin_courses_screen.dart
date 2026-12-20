@@ -134,11 +134,16 @@ class _AdminCoursesScreenState extends State<AdminCoursesScreen> {
       backgroundColor: AppColors.ivory,
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).maybePop(),
+        leading: Navigator.of(context).canPop()
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => Navigator.of(context).maybePop(),
+              )
+            : null,
+        title: const Text(
+          'Course Management',
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
         ),
-        title: const Text('Course Management'),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _editCourse(context),

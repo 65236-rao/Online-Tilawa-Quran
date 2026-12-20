@@ -95,57 +95,72 @@ class _CoursesScreenState extends State<CoursesScreen> {
   Widget build(BuildContext context) {
     final courses = _filteredCourses;
 
+    final canPop = Navigator.of(context).canPop();
     return Scaffold(
       backgroundColor: appCream,
-      appBar: AppBar(
-        backgroundColor: appCream,
-        foregroundColor: appInk,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: const Text(
-          'Explore Courses',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          TextButton.icon(
-            onPressed: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute(builder: (_) => const PublicLearningScreen()),
-            ),
-            icon: const Icon(Icons.school_outlined),
-            label: const Text('Free lessons'),
-          ),
-        ],
-      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1040),
             child: ListView(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
               children: [
-                _buildWelcomeBanner(),
-                const SizedBox(height: 26),
-                const SectionTitle(
-                  title: 'Find your next lesson',
-                  subtitle: 'Learn at your own pace, one step at a time.',
+                Row(
+                  children: [
+                    if (canPop)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: IconButton(
+                          tooltip: 'Back',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          icon: const Icon(
+                            Icons.arrow_back,
+                            color: appEmerald,
+                          ),
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                      ),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Assalamu Alaikum',
+                            style: TextStyle(color: appMuted, fontSize: 13),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Explore Courses',
+                            style: TextStyle(
+                              color: appInk,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 16),
                 _buildSearchField(),
-                const SizedBox(height: 16),
-                _buildCategoryFilters(),
-                const SizedBox(height: 22),
-                SectionTitle(
-                  title: 'Available courses',
-                  subtitle: _loading
-                      ? 'Loading courses...'
-                      : '${courses.length} courses to explore',
-                ),
                 const SizedBox(height: 14),
+                _buildCategoryFilters(),
+                const SizedBox(height: 14),
+                _buildWelcomeBanner(),
+                const SizedBox(height: 20),
+                Text(
+                  _loading
+                      ? 'Loading courses...'
+                      : 'Available courses (${courses.length})',
+                  style: const TextStyle(
+                    color: appInk,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
 
                 if (_loading)
                   const Center(
@@ -161,7 +176,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
                 else
                   ...courses.map(
                     (course) => Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.only(bottom: 12),
                       child: CourseCard(
                         course: course,
                         onTap: () {
@@ -185,51 +200,49 @@ class _CoursesScreenState extends State<CoursesScreen> {
   }
 
   Widget _buildWelcomeBanner() {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: appEmerald,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Assalamu Alaikum',
-                  style: TextStyle(
-                    color: appGold,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
+    return Material(
+      color: appEmerald,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => const PublicLearningScreen()),
+        ),
+        child: const Padding(
+          padding: EdgeInsets.all(14),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: appGold,
+                child: Icon(Icons.play_arrow_rounded, color: appEmerald),
+              ),
+              SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Free lessons',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Start learning without enrolling',
+                      style: TextStyle(color: Colors.white, fontSize: 11),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Grow your connection\nwith the Holy Quran',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 23,
-                    height: 1.3,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Choose a course and begin your learning journey.',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.85),
-                    fontSize: 13,
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            ),
+              ),
+              Icon(Icons.chevron_right, color: Colors.white),
+            ],
           ),
-          const SizedBox(width: 12),
-          const Icon(Icons.menu_book_rounded, color: appGold, size: 58),
-        ],
+        ),
       ),
     );
   }
@@ -239,7 +252,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
       controller: _searchController,
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
-        hintText: 'Search courses or instructors...',
+        hintText: 'Find your next lesson',
         prefixIcon: const Icon(Icons.search_rounded, color: appEmerald),
         filled: true,
         fillColor: Colors.white,
@@ -286,9 +299,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
               side: BorderSide(
                 color: isSelected ? appEmerald : const Color(0xFFEAE8DF),
               ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+              shape: const StadiumBorder(),
               showCheckmark: false,
             ),
           );

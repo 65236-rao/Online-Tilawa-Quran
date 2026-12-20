@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "276465428190",
+    "project_id": "tilawa-quran-app-rao",
+    "storage_bucket": "tilawa-quran-app-rao.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:276465428190:android:ff60eb73bcc07dac9cc44f",
+        "android_client_info": {
+          "package_name": "com.example.online_quran_flutter"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCBkWTU8TvkpDL7pFHm8CTXACrwYvu8UfA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

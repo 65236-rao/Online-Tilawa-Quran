@@ -1,38 +1,14 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../config/api_config.dart';
+import '../firebase/fb.dart';
 
 class ApiProfileService {
   ApiProfileService._();
 
   static final ApiProfileService instance = ApiProfileService._();
 
-  Future<String> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in again.');
-    }
-    return token;
-  }
-
   Future<Map<String, dynamic>> getProfile(String userId) async {
-    final token = await _getToken();
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/users/$userId'),
-          headers: {'Authorization': 'Bearer $token'},
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return Map<String, dynamic>.from(data['user']);
-    }
-    throw Exception(data['message'] ?? 'Unable to load profile.');
+    final user = await Fb.getById('users', int.tryParse(userId) ?? 0);
+    if (user == null) throw Exception('Unable to load profile.');
+    return user;
   }
 
   Future<void> updateProfile({
@@ -40,25 +16,15 @@ class ApiProfileService {
     required String fullName,
     String? email,
   }) async {
-    final token = await _getToken();
-    final response = await http
-        .patch(
-          Uri.parse('${ApiConfig.baseUrl}/api/users/$userId'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({
-            'full_name': fullName,
-            if (email != null) 'email': email,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return;
+    final id = int.tryParse(userId) ?? 0;
+    if (id != await Fb.myId() && await Fb.myRole() != 'admin') {
+      throw Exception('You can only edit your own profile.');
     }
-    throw Exception(data['message'] ?? 'Unable to update profile.');
+    if (fullName.trim().isEmpty) throw Exception('Name is required.');
+    // Email is the Firebase login; only the stored name is editable here.
+    await Fb.update('users', id, {
+      'full_name': fullName.trim(),
+      'updated_at': Fb.nowIso(),
+    });
   }
 }

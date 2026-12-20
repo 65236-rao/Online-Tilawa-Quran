@@ -1,23 +1,9 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../config/api_config.dart';
+import '../firebase/fb.dart';
 
 class ApiAttendanceService {
   ApiAttendanceService._();
 
   static final ApiAttendanceService instance = ApiAttendanceService._();
-
-  Future<String> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in again.');
-    }
-    return token;
-  }
 
   Future<void> markAttendance({
     required int courseId,
@@ -26,43 +12,44 @@ class ApiAttendanceService {
     required String status,
     String remarks = '',
   }) async {
-    final token = await _getToken();
-    final response = await http
-        .post(
-          Uri.parse('${ApiConfig.baseUrl}/api/attendance'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({
-            'course_id': courseId,
-            'student_id': studentId,
-            'attendance_date': attendanceDate,
-            'status': status,
-            'remarks': remarks,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (!(response.statusCode == 201 && data['success'] == true)) {
-      throw Exception(data['message'] ?? 'Failed to mark attendance.');
+    await Fb.requireRole(['teacher', 'admin']);
+    if (!['present', 'absent', 'late', 'excused'].contains(status)) {
+      throw Exception('Invalid attendance status.');
     }
+    // One record per (course, student, date): document id encodes that.
+    final docId = 'c${courseId}_s${studentId}_$attendanceDate';
+    final ref = Fb.col('attendance').doc(docId);
+    final snap = await ref.get();
+    final id = snap.exists
+        ? Fb.toInt(snap.data()!['id'])
+        : await Fb.nextId('attendance');
+    await ref.set({
+      'id': id,
+      'course_id': courseId,
+      'student_id': studentId,
+      'marked_by': await Fb.myId(),
+      'attendance_date': attendanceDate,
+      'status': status,
+      'remarks': remarks,
+      'created_at': snap.data()?['created_at'] ?? Fb.nowIso(),
+    });
   }
 
   Future<List<Map<String, dynamic>>> getForCourse(int courseId) async {
-    final token = await _getToken();
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/attendance/course/$courseId'),
-          headers: {'Authorization': 'Bearer $token'},
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return List<Map<String, dynamic>>.from(data['attendance']);
+    await Fb.myId();
+    var rows = await Fb.where('attendance', 'course_id', courseId);
+    if (await Fb.myRole() == 'student') {
+      final me = await Fb.myId();
+      rows = rows.where((r) => Fb.toInt(r['student_id']) == me).toList();
     }
-    throw Exception(data['message'] ?? 'Unable to load attendance.');
+    final users = await Fb.usersById(rows.map((r) => r['student_id']));
+    rows.sort((a, b) => '${b['attendance_date']}'.compareTo('${a['attendance_date']}'));
+    return [
+      for (final r in rows)
+        {
+          ...r,
+          'student_name': users[Fb.toInt(r['student_id'])]?['full_name'] ?? 'Student',
+        },
+    ];
   }
 }

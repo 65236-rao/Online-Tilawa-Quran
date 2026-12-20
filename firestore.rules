@@ -1,0 +1,166 @@
+rules_version = '2';
+// Role-based rules for Tilawa.
+// Accounts live in users/{numericId}; uid_map/{authUid} points a Firebase
+// Auth user to that numeric id, so rules can look up role and status.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function myId() { return get(/databases/$(database)/documents/uid_map/$(request.auth.uid)).data.user_id; }
+    function me() { return get(/databases/$(database)/documents/users/$(string(myId()))).data; }
+    function active() {
+      return signedIn() && exists(/databases/$(database)/documents/uid_map/$(request.auth.uid))
+        && me().status == 'active';
+    }
+    function hasRole(r) { return active() && me().role == r; }
+    function isAdmin() { return hasRole('admin'); }
+    function isTeacher() { return hasRole('teacher'); }
+    function isStaff() { return isAdmin() || isTeacher(); }
+    function ownsCourse(cid) {
+      return isAdmin() || (isTeacher()
+        && get(/databases/$(database)/documents/courses/$(string(cid))).data.teacher_id == myId());
+    }
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // Auto-increment counters used by every insert.
+    match /counters/{name} {
+      allow read, write: if signedIn();
+    }
+
+    match /uid_map/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      // A user may link only to the account row that carries their own uid.
+      allow create, update: if isAdmin() || (signedIn() && request.auth.uid == uid
+        && get(/databases/$(database)/documents/users/$(string(request.resource.data.user_id))).data.auth_uid == uid);
+      allow delete: if isAdmin();
+    }
+
+    match /users/{id} {
+      allow read: if signedIn();
+      // Self sign-up: always pending, never admin.
+      allow create: if isAdmin() || (signedIn()
+        && request.resource.data.auth_uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.role in ['student', 'teacher']);
+      // Users may edit only their name/phone; role and status are admin-only.
+      allow update: if isAdmin() || (signedIn()
+        && resource.data.auth_uid == request.auth.uid
+        && onlyChanges(['full_name', 'phone', 'updated_at']));
+      allow delete: if isAdmin();
+    }
+
+    match /courses/{id} {
+      // Published courses are public so guests can browse the catalogue.
+      allow read: if resource.data.status == 'published' || active();
+      allow create: if isAdmin()
+        || (isTeacher() && request.resource.data.teacher_id == myId());
+      allow update: if isAdmin() || (isTeacher()
+        && resource.data.teacher_id == myId()
+        && request.resource.data.teacher_id == myId());
+      allow delete: if isAdmin()
+        || (isTeacher() && resource.data.teacher_id == myId());
+    }
+
+    match /course_requests/{id} {
+      allow read: if isStaff();
+      allow create: if isTeacher() && request.resource.data.teacher_id == myId();
+      allow update, delete: if isAdmin();
+    }
+
+    match /lessons/{id} {
+      allow read: if active();
+      allow create: if ownsCourse(request.resource.data.course_id);
+      allow update, delete: if ownsCourse(resource.data.course_id);
+    }
+
+    match /quizzes/{id} {
+      allow read: if active();
+      allow create: if ownsCourse(request.resource.data.course_id);
+      allow update, delete: if ownsCourse(resource.data.course_id);
+    }
+
+    match /assignments/{id} {
+      allow read: if active();
+      allow create: if ownsCourse(request.resource.data.course_id);
+      allow update, delete: if ownsCourse(resource.data.course_id);
+    }
+
+    match /lesson_materials/{id} {
+      allow read: if active();
+      allow write: if isStaff();
+    }
+
+    match /attendance/{id} {
+      allow read: if active();
+      allow write: if isStaff();
+    }
+
+    match /enrollments/{id} {
+      allow read: if active();
+      allow create: if active()
+        && request.resource.data.student_id == myId()
+        && request.resource.data.status == 'pending';
+      // Only admin approves; a student may only re-request (back to pending).
+      allow update: if isAdmin() || (active()
+        && resource.data.student_id == myId()
+        && request.resource.data.status == 'pending'
+        && onlyChanges(['status', 'enrolled_at']));
+      allow delete: if isAdmin() || (active() && resource.data.student_id == myId())
+        || ownsCourse(resource.data.course_id);
+    }
+
+    match /lesson_progress/{id} {
+      allow read: if active();
+      allow create, update: if active() && request.resource.data.student_id == myId();
+      allow delete: if isStaff() || (active() && resource.data.student_id == myId());
+    }
+
+    match /quiz_attempts/{id} {
+      allow read: if active();
+      allow create: if active() && request.resource.data.student_id == myId();
+      allow delete: if isStaff();
+    }
+
+    match /submissions/{id} {
+      allow read: if active();
+      allow create: if active() && request.resource.data.student_id == myId();
+      // Teachers grade; students may only resubmit their own text/file.
+      allow update: if isStaff() || (active()
+        && resource.data.student_id == myId()
+        && onlyChanges(['submission_text', 'file_url', 'submitted_at']));
+      allow delete: if isStaff();
+    }
+
+    match /notifications/{id} {
+      allow read: if active() && (resource.data.user_id == myId() || isAdmin());
+      allow create: if active();
+      allow update: if active() && resource.data.user_id == myId()
+        && onlyChanges(['is_read']);
+      allow delete: if isAdmin() || (active() && resource.data.user_id == myId());
+    }
+
+    match /broadcasts/{id} {
+      allow read: if active();
+      allow write: if isAdmin();
+    }
+
+    match /activity_log/{id} {
+      allow read, delete: if isAdmin();
+      allow create: if signedIn();
+    }
+
+    match /reading_sessions/{id} {
+      allow delete: if isAdmin();
+      allow read: if isAdmin() || (active() && resource.data.user_id == myId());
+      allow create: if active() && request.resource.data.user_id == myId();
+    }
+
+    match /listening_sessions/{id} {
+      allow delete: if isAdmin();
+      allow read: if isAdmin() || (active() && resource.data.user_id == myId());
+      allow create: if active() && request.resource.data.user_id == myId();
+    }
+  }
+}

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../services/api/api_lesson_service.dart';
+import '../../services/api/api_profile_service.dart';
 import '../../services/api/api_progress_service.dart';
 import '../../theme/app_theme.dart';
 import 'student_lesson_detail_screen.dart';
@@ -264,12 +267,12 @@ class _StudentProgressScreenState extends State<StudentProgressScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
             children: [
               _StatChip(icon: Icons.menu_book, label: '$totalCourses Courses'),
-              const SizedBox(width: 12),
               _StatChip(icon: Icons.check_circle, label: '$completedCourses Completed'),
-              const SizedBox(width: 12),
               _StatChip(icon: Icons.play_circle, label: '$completedLessons Lessons Done'),
             ],
           ),
@@ -313,6 +316,130 @@ class _CourseProgressCard extends StatelessWidget {
   final Map<String, dynamic> course;
 
   const _CourseProgressCard({required this.course});
+
+  Future<void> _openNextLesson(
+      BuildContext context, Map<String, dynamic>? nextLesson) async {
+    final courseId = (course['course_id'] as num?)?.toInt() ?? 0;
+    final lessonId = (nextLesson?['lesson_id'] as num?)?.toInt();
+    if (courseId == 0 || lessonId == null) return;
+
+    try {
+      final lessons = await ApiLessonService.instance.getLessons(courseId);
+      Map<String, dynamic>? match;
+      for (final l in lessons) {
+        if ((l['id'] as num?)?.toInt() == lessonId) {
+          match = l;
+          break;
+        }
+      }
+      if (!context.mounted) return;
+      if (match != null) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => StudentLessonDetailScreen(lesson: match!),
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _showCertificate(
+      BuildContext context, String courseTitle, int lessonCount) async {
+    String studentName = 'Student';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final uid = prefs.getString('api_user_id') ?? '';
+      if (uid.isNotEmpty) {
+        final profile = await ApiProfileService.instance.getProfile(uid);
+        studentName = (profile['full_name'] ?? 'Student').toString();
+      }
+    } catch (_) {}
+
+    if (!context.mounted) return;
+    final now = DateTime.now();
+    final dateStr =
+        '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.gold, width: 2),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.workspace_premium,
+                  color: AppColors.gold, size: 56),
+              const SizedBox(height: 12),
+              const Text(
+                'TILAWA',
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.emerald,
+                  letterSpacing: 4,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Certificate of Completion',
+                style: TextStyle(fontSize: 14, color: AppColors.muted),
+              ),
+              const SizedBox(height: 20),
+              const Text('This certifies that',
+                  style: TextStyle(color: AppColors.muted)),
+              const SizedBox(height: 6),
+              Text(
+                studentName,
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text('has successfully completed all',
+                  style: TextStyle(color: AppColors.muted)),
+              const SizedBox(height: 6),
+              Text(
+                '"$courseTitle"',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.emerald,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text('$lessonCount lessons',
+                  style: const TextStyle(color: AppColors.muted)),
+              const SizedBox(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Date', style: TextStyle(color: AppColors.muted)),
+                  Text(dateStr,
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                ],
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -504,12 +631,7 @@ class _CourseProgressCard extends StatelessWidget {
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton.icon(
-                            onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => StudentLessonDetailScreen(lesson: nextLesson!),
-                              ),
-                            ),
+                            onPressed: () => _openNextLesson(context, nextLesson),
                             icon: const Icon(Icons.arrow_forward, size: 18),
                             label: const Text('Continue Learning'),
                             style: FilledButton.styleFrom(
@@ -531,17 +653,31 @@ class _CourseProgressCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: AppColors.emerald.withValues(alpha: 0.3)),
                     ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    child: Column(
                       children: [
-                        Icon(Icons.celebration, color: AppColors.emerald),
-                        SizedBox(width: 8),
-                        Text(
-                          'Course Completed! 🎉',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16,
-                            color: AppColors.emerald,
+                        const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.celebration, color: AppColors.emerald),
+                            SizedBox(width: 8),
+                            Text(
+                              'Course Completed!',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 16,
+                                color: AppColors.emerald,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () => _showCertificate(context, courseTitle, totalLessons),
+                          icon: const Icon(Icons.workspace_premium_outlined, size: 18),
+                          label: const Text('View Certificate'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.emerald,
+                            side: const BorderSide(color: AppColors.emerald),
                           ),
                         ),
                       ],

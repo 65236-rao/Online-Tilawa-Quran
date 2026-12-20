@@ -1,12 +1,11 @@
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../config/api_config.dart';
 import '../../services/api/api_assignment_service.dart';
 import '../../services/api/api_enrollment_service.dart';
+import '../../services/api/api_courses_service.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/tilawa_ui.dart';
 
 String _fmtDate(dynamic v) {
   if (v == null || v.toString().isEmpty) return 'No due date';
@@ -49,6 +48,7 @@ class StudentAssignmentsScreen extends StatefulWidget {
 }
 
 class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
+  int _tab = 0;
   bool _loading = true;
   String? _message;
   List<_Item> _items = [];
@@ -138,22 +138,7 @@ class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
   }
 
   Future<Map<String, dynamic>?> httpGetCourse(int courseId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-    if (token == null || token.isEmpty) return null;
-
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/courses/$courseId'),
-          headers: {'Authorization': 'Bearer $token'},
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return Map<String, dynamic>.from(data['course']);
-    }
-    return null;
+    return ApiCoursesService.instance.getCourse(courseId);
   }
 
   Future<void> _open(_Item item) async {
@@ -165,7 +150,6 @@ class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -192,52 +176,93 @@ class _StudentAssignmentsScreenState extends State<StudentAssignmentsScreen> {
                           ),
                         ],
                       )
-                    : ListView.separated(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: _items.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, i) {
-                          final it = _items[i];
-                          final String status = it.graded
-                              ? 'Graded: ${it.submission!['grade']}'
-                              : it.submitted
-                              ? 'Submitted'
-                              : it.overdue
-                              ? 'Overdue'
-                              : 'To do';
-                          final Color chip = it.graded
-                              ? scheme.primary
-                              : it.submitted
-                              ? scheme.tertiary
-                              : it.overdue
-                              ? scheme.error
-                              : scheme.outline;
-                          return Card(
-                            child: ListTile(
-                              leading: const Icon(Icons.assignment_outlined),
-                              title: Text(
-                                (it.assignment['title'] ?? '').toString(),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
+                    : ListView(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                        children: [
+                          TPillTabs(
+                            labels: [
+                              'To do (${_items.where((it) => !it.submitted).length})',
+                              'Submitted',
+                              'Graded',
+                            ],
+                            selected: _tab,
+                            onChanged: (i) => setState(() => _tab = i),
+                          ),
+                          const SizedBox(height: 14),
+                          ...() {
+                            final shown = _items.where((it) {
+                              if (_tab == 0) return !it.submitted;
+                              if (_tab == 1) return it.submitted && !it.graded;
+                              return it.graded;
+                            }).toList();
+                            if (shown.isEmpty) {
+                              return [
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 40),
+                                  child: Text(
+                                    'Nothing here yet.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: AppColors.muted),
+                                  ),
                                 ),
-                              ),
-                              subtitle: Text(
-                                '${it.courseTitle.isEmpty ? '' : '${it.courseTitle} • '}'
-                                'Due ${_fmtDate(it.assignment['due_date'])}',
-                              ),
-                              trailing: Text(
-                                status,
-                                style: TextStyle(
-                                  color: chip,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              onTap: () => _open(it),
-                            ),
-                          );
-                        },
+                              ];
+                            }
+                            return [
+                              for (final it in shown) ...[
+                                _card(it),
+                                const SizedBox(height: 10),
+                              ],
+                            ];
+                          }(),
+                        ],
                       ),
               ),
+      ),
+    );
+  }
+
+  Widget _card(_Item it) {
+    final Widget chip = it.graded
+        ? TChip('${it.submission!['grade']}')
+        : it.submitted
+        ? const TChip('Submitted')
+        : it.overdue
+        ? TChip.danger('Overdue')
+        : TChip.warning('Due ${_fmtDate(it.assignment['due_date'])}');
+    return TCard(
+      padding: const EdgeInsets.all(12),
+      onTap: () => _open(it),
+      child: Row(
+        children: [
+          TIconBox(
+            it.submitted ? Icons.check_rounded : Icons.assignment_rounded,
+            background: it.submitted ? AppColors.paleGreen : AppColors.goldSoft,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  (it.assignment['title'] ?? '').toString(),
+                  style: const TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${it.courseTitle.isEmpty ? '' : '${it.courseTitle} • '}'
+                  '${it.graded ? 'Graded' : it.submitted ? 'Submitted, not graded yet' : 'Due ${_fmtDate(it.assignment['due_date'])}'}',
+                  style: const TextStyle(color: AppColors.muted, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          chip,
+        ],
       ),
     );
   }
@@ -329,7 +354,9 @@ class _AssignmentDetailScreenState extends State<_AssignmentDetailScreen> {
             Text('Due ${_fmtDate(a['due_date'])}', style: textTheme.bodyMedium),
             const SizedBox(height: 16),
             Text(
-              (a['instructions'] ?? 'No description provided.').toString(),
+              ((a['description'] ?? a['instructions'] ?? '').toString().isNotEmpty
+                      ? (a['description'] ?? a['instructions']).toString()
+                      : 'No description provided.'),
               style: textTheme.bodyLarge,
             ),
             if (widget.item.graded) ...[

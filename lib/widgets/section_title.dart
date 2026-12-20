@@ -27,15 +27,6 @@ class SectionTitle extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 4,
-          constraints: const BoxConstraints(minHeight: 30),
-          margin: const EdgeInsets.only(top: 3, right: 12),
-          decoration: BoxDecoration(
-            color: appGold,
-            borderRadius: BorderRadius.circular(8),
-          ),
-        ),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -44,20 +35,19 @@ class SectionTitle extends StatelessWidget {
                 title,
                 style: const TextStyle(
                   color: appInk,
-                  fontSize: 21,
+                  fontSize: 16,
                   fontWeight: FontWeight.w700,
-                  letterSpacing: -0.4,
                   height: 1.3,
                 ),
               ),
               if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Text(
                   subtitle!,
                   style: const TextStyle(
                     color: appMuted,
-                    fontSize: 13,
-                    height: 1.55,
+                    fontSize: 12,
+                    height: 1.45,
                   ),
                 ),
               ],

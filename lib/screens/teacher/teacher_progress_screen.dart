@@ -79,13 +79,27 @@ class _TeacherProgressScreenState extends State<TeacherProgressScreen> {
         foregroundColor: AppColors.ink,
         elevation: 0,
         automaticallyImplyLeading: false,
-        leading: IconButton(
+        leading: (!Navigator.of(context).canPop() &&
+                !(_selectedCourseId != null &&
+                    MediaQuery.of(context).size.width < 700))
+            ? null
+            : IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).maybePop(),
+          onPressed: () {
+            if (_selectedCourseId != null &&
+                MediaQuery.of(context).size.width < 700) {
+              setState(() {
+                _selectedCourseId = null;
+                _selectedCourseProgress = null;
+              });
+              return;
+            }
+            Navigator.of(context).maybePop();
+          },
         ),
         title: const Text(
           'Student Progress',
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 24),
         ),
         actions: [
           if (_selectedCourseId != null)
@@ -96,96 +110,137 @@ class _TeacherProgressScreenState extends State<TeacherProgressScreen> {
         ],
       ),
       body: SafeArea(
-        child: Row(
-          children: [
-            // Course Selection Sidebar
-            Container(
-              width: 320,
-              color: Colors.white,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      'Select Course',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ),
-                  const Divider(height: 1, color: AppColors.border),
-                  Expanded(
-                    child: _loadingCourses
-                        ? const Center(child: CircularProgressIndicator(color: AppColors.emerald))
-                        : _courses.isEmpty
-                            ? const Center(
-                                child: Padding(
-                                  padding: EdgeInsets.all(24),
-                                  child: Text(
-                                    'No courses found.',
-                                    style: TextStyle(color: AppColors.muted),
-                                  ),
-                                ),
-                              )
-                            : ListView.builder(
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                itemCount: _courses.length,
-                                itemBuilder: (context, index) {
-                                  final course = _courses[index];
-                                  final isSelected = _selectedCourseId == (course['id'] as num?)?.toInt();
-                                  return ListTile(
-                                    selected: isSelected,
-                                    selectedTileColor: AppColors.emerald.withValues(alpha: 0.1),
-                                    leading: CircleAvatar(
-                                      backgroundColor: isSelected ? AppColors.emerald : AppColors.emerald.withValues(alpha: 0.15),
-                                      child: Icon(
-                                        Icons.menu_book,
-                                        color: isSelected ? Colors.white : AppColors.emerald,
-                                        size: 20,
-                                      ),
-                                    ),
-                                    title: Text(
-                                      (course['title'] ?? 'Untitled').toString(),
-                                      style: TextStyle(
-                                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
-                                        color: isSelected ? AppColors.emerald : AppColors.ink,
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      (course['status'] ?? 'draft').toString().toUpperCase(),
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: isSelected ? AppColors.emerald : AppColors.muted,
-                                      ),
-                                    ),
-                                    trailing: isSelected
-                                        ? const Icon(Icons.check_circle, color: AppColors.emerald)
-                                        : null,
-                                    onTap: () => _loadCourseProgress((course['id'] as num).toInt()),
-                                  );
-                                },
-                              ),
-                  ),
-                ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final narrow = constraints.maxWidth < 700;
+            if (narrow) {
+              return _selectedCourseId == null
+                  ? _buildCourseList(double.infinity)
+                  : _buildDetail();
+            }
+            return Row(
+              children: [
+                _buildCourseList(320),
+                const VerticalDivider(width: 1, color: AppColors.border),
+                Expanded(child: _buildDetail()),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDetail() {
+    return _selectedCourseId == null
+        ? _buildEmptyState()
+        : _loadingProgress
+        ? const Center(
+            child: CircularProgressIndicator(color: AppColors.emerald),
+          )
+        : _error != null
+        ? _buildError()
+        : _buildProgressView();
+  }
+
+  Widget _buildCourseList(double width) {
+    return Container(
+      width: width,
+      color: Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              'Select Course',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppColors.ink,
               ),
             ),
-            const VerticalDivider(width: 1, color: AppColors.border),
-            // Progress View
-            Expanded(
-              child: _selectedCourseId == null
-                  ? _buildEmptyState()
-                  : _loadingProgress
-                      ? const Center(child: CircularProgressIndicator(color: AppColors.emerald))
-                      : _error != null
-                          ? _buildError()
-                          : _buildProgressView(),
-            ),
-          ],
-        ),
+          ),
+          const Divider(height: 1, color: AppColors.border),
+          Expanded(
+            child: _loadingCourses
+                ? const Center(
+                    child: CircularProgressIndicator(color: AppColors.emerald),
+                  )
+                : _courses.isEmpty
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'No courses found.',
+                        style: TextStyle(color: AppColors.muted),
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    itemCount: _courses.length,
+                    itemBuilder: (context, index) {
+                      final course = _courses[index];
+                      final isSelected =
+                          _selectedCourseId == (course['id'] as num?)?.toInt();
+                      return Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          selected: isSelected,
+                          selectedTileColor: AppColors.emerald.withValues(
+                            alpha: 0.1,
+                          ),
+                          leading: CircleAvatar(
+                            backgroundColor: isSelected
+                                ? AppColors.emerald
+                                : AppColors.emerald.withValues(alpha: 0.15),
+                            child: Icon(
+                              Icons.menu_book,
+                              color: isSelected
+                                  ? Colors.white
+                                  : AppColors.emerald,
+                              size: 20,
+                            ),
+                          ),
+                          title: Text(
+                            (course['title'] ?? 'Untitled').toString(),
+                            style: TextStyle(
+                              fontWeight: isSelected
+                                  ? FontWeight.w800
+                                  : FontWeight.w500,
+                              color: isSelected
+                                  ? AppColors.emerald
+                                  : AppColors.ink,
+                            ),
+                          ),
+                          subtitle: Text(
+                            (course['status'] ?? 'draft')
+                                .toString()
+                                .toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: isSelected
+                                  ? AppColors.emerald
+                                  : AppColors.muted,
+                            ),
+                          ),
+                          trailing: isSelected
+                              ? const Icon(
+                                  Icons.check_circle,
+                                  color: AppColors.emerald,
+                                )
+                              : null,
+                          onTap: () => _loadCourseProgress(
+                            (course['id'] as num).toInt(),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -197,11 +252,19 @@ class _TeacherProgressScreenState extends State<TeacherProgressScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.analytics_outlined, size: 64, color: AppColors.muted),
+            const Icon(
+              Icons.analytics_outlined,
+              size: 64,
+              color: AppColors.muted,
+            ),
             const SizedBox(height: 16),
             const Text(
               'Select a Course',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.ink),
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
             ),
             const SizedBox(height: 8),
             const Text(
@@ -252,10 +315,25 @@ class _TeacherProgressScreenState extends State<TeacherProgressScreen> {
   }
 
   Widget _buildProgressView() {
-    final course = _selectedCourseProgress?['course'] as Map<String, dynamic>?;
-    final students = _selectedCourseProgress?['students'] as List<dynamic>? ?? [];
-    final totalStudents = (_selectedCourseProgress?['total_students'] as num?)?.toInt() ?? 0;
-    final avgCompletion = (_selectedCourseProgress?['average_completion_percentage'] as num?)?.toDouble() ?? 0.0;
+    // The progress endpoint returns course_id but no embedded course object;
+    // resolve the title from the already-loaded course list.
+    Map<String, dynamic>? course =
+        _selectedCourseProgress?['course'] as Map<String, dynamic>?;
+    if (course == null) {
+      final match = _courses.firstWhere(
+        (c) => (c['id'] as num?)?.toInt() == _selectedCourseId,
+        orElse: () => <String, dynamic>{},
+      );
+      if (match.isNotEmpty) course = match;
+    }
+    final students =
+        _selectedCourseProgress?['students'] as List<dynamic>? ?? [];
+    final totalStudents =
+        (_selectedCourseProgress?['total_students'] as num?)?.toInt() ?? 0;
+    final avgCompletion =
+        (_selectedCourseProgress?['average_completion_percentage'] as num?)
+            ?.toDouble() ??
+        0.0;
 
     if (course == null) {
       return _buildEmptyState();
@@ -267,7 +345,8 @@ class _TeacherProgressScreenState extends State<TeacherProgressScreen> {
     int completedStudents = 0;
     int inProgressStudents = 0;
     for (final student in students) {
-      final progress = (student['completion_percentage'] as num?)?.toDouble() ?? 0.0;
+      final progress =
+          (student['completion_percentage'] as num?)?.toDouble() ?? 0.0;
       if (progress >= 100) {
         completedStudents++;
       } else if (progress > 0) {
@@ -313,21 +392,21 @@ class _TeacherProgressScreenState extends State<TeacherProgressScreen> {
                     icon: Icons.school_outlined,
                     color: Colors.white,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   _TeacherStatCard(
                     label: 'Completed',
                     value: '$completedStudents',
                     icon: Icons.check_circle_outlined,
                     color: AppColors.gold,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   _TeacherStatCard(
                     label: 'In Progress',
                     value: '$inProgressStudents',
                     icon: Icons.play_circle_outlined,
                     color: Colors.white70,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   _TeacherStatCard(
                     label: 'Avg Progress',
                     value: '${avgCompletion.round()}%',
@@ -348,11 +427,19 @@ class _TeacherProgressScreenState extends State<TeacherProgressScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.people_outline, size: 64, color: AppColors.muted),
+                        const Icon(
+                          Icons.people_outline,
+                          size: 64,
+                          color: AppColors.muted,
+                        ),
                         const SizedBox(height: 16),
                         const Text(
                           'No enrolled students yet',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.ink),
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.ink,
+                          ),
                         ),
                         const SizedBox(height: 8),
                         const Text(
@@ -395,7 +482,7 @@ class _TeacherStatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.15),
           borderRadius: BorderRadius.circular(16),
@@ -405,17 +492,27 @@ class _TeacherStatCard extends StatelessWidget {
           children: [
             Icon(icon, color: color, size: 24),
             const SizedBox(height: 8),
-            Text(
-              value,
-              style: TextStyle(
-                color: color,
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                value,
+                maxLines: 1,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
             ),
             Text(
               label,
-              style: TextStyle(color: color.withValues(alpha: 0.8), fontSize: 11, fontWeight: FontWeight.w700),
+              maxLines: 2,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: color.withValues(alpha: 0.8),
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ],
         ),
@@ -433,23 +530,34 @@ class _StudentProgressTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final studentName = (student['student_name'] ?? 'Unknown').toString();
     final studentEmail = (student['student_email'] ?? '').toString();
-    final progressPercent = (student['completion_percentage'] as num?)?.toDouble() ?? 0.0;
-    final completedLessons = (student['completed_lessons'] as num?)?.toInt() ?? 0;
+    final progressPercent =
+        (student['completion_percentage'] as num?)?.toDouble() ?? 0.0;
+    final completedLessons =
+        (student['completed_lessons'] as num?)?.toInt() ?? 0;
     final totalLessons = (student['total_lessons'] as num?)?.toInt() ?? 0;
-    final enrollmentStatus = (student['enrollment_status'] ?? 'pending').toString();
+    final enrollmentStatus = (student['enrollment_status'] ?? 'pending')
+        .toString();
 
     Color statusColor;
     String statusText;
     IconData statusIcon;
 
-    switch (enrollmentStatus) {
+    final lessonState = enrollmentStatus != 'approved'
+        ? enrollmentStatus
+        : totalLessons > 0 && completedLessons >= totalLessons
+            ? 'completed'
+            : progressPercent > 0 ||
+                    ((student['in_progress_lessons'] as num?) ?? 0) > 0
+                ? 'in_progress'
+                : 'not_started';
+
+    switch (lessonState) {
       case 'completed':
         statusColor = AppColors.emerald;
         statusText = 'Completed';
         statusIcon = Icons.check_circle;
         break;
       case 'in_progress':
-      case 'approved':
       case 'enrolled':
         statusColor = AppColors.gold;
         statusText = 'In Progress';
@@ -502,13 +610,19 @@ class _StudentProgressTile extends StatelessWidget {
                     if (studentEmail.isNotEmpty)
                       Text(
                         studentEmail,
-                        style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.muted,
+                        ),
                       ),
                   ],
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: statusColor.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(20),
@@ -541,7 +655,9 @@ class _StudentProgressTile extends StatelessWidget {
                   minHeight: 8,
                   borderRadius: BorderRadius.circular(4),
                   backgroundColor: AppColors.border,
-                  valueColor: const AlwaysStoppedAnimation<Color>(AppColors.emerald),
+                  valueColor: const AlwaysStoppedAnimation<Color>(
+                    AppColors.emerald,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -565,7 +681,10 @@ class _StudentProgressTile extends StatelessWidget {
               if (enrollmentStatus != 'pending') ...[
                 const SizedBox(width: 16),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: statusColor.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(10),

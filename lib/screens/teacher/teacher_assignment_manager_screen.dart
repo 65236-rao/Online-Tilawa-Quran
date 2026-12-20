@@ -156,6 +156,11 @@ class _TeacherAssignmentManagerScreenState
         instructions: d,
         dueDate: _fmtIso(due),
       );
+      if (!mounted) return;
+      setState(() {}); // reload the assignment list
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Assignment created.')),
+      );
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -338,11 +343,15 @@ class _SubmissionsScreenState extends State<_SubmissionsScreen> {
 
   Future<void> _load() async {
     try {
-      final cid = widget.assignment['course_id'];
-      final rows = await ApiAssignmentService.instance.getForCourse(cid);
-      // Get submissions via my-submission per student is not scalable;
-      // Instead list assignments already returned; the backend doesn't expose
-      // a "all submissions for assignment" endpoint. Show the assignment itself.
+      final aid = widget.assignment['id'];
+      if (aid == null) throw Exception('Missing assignment id');
+      final rows = await ApiAssignmentService.instance
+          .getSubmissions(int.tryParse(aid.toString()) ?? 0);
+      _names.clear();
+      for (final r in rows) {
+        _names[r['id'].toString()] =
+            (r['student_name'] ?? 'Student').toString();
+      }
       if (!mounted) return;
       setState(() {
         _rows = rows;
@@ -373,7 +382,7 @@ class _SubmissionsScreenState extends State<_SubmissionsScreen> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 4),
-              Text((r['text'] ?? '(no text)').toString()),
+              Text((r['submission_text'] ?? '(no text)').toString()),
               const SizedBox(height: 12),
               TextField(
                 controller: grade,
@@ -467,7 +476,7 @@ class _SubmissionsScreenState extends State<_SubmissionsScreen> {
                       ),
                       title: Text(_names[r['id'].toString()] ?? 'Student'),
                       subtitle: Text(
-                        (r['text'] ?? '').toString(),
+                        (r['submission_text'] ?? '').toString(),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),

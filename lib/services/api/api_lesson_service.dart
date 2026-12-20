@@ -1,44 +1,38 @@
 import 'dart:convert';
+import 'dart:io' show File;
 
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../config/api_config.dart';
+import '../firebase/fb.dart';
 
 class ApiLessonService {
   ApiLessonService._();
 
   static final ApiLessonService instance = ApiLessonService._();
 
+  static int _byOrder(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final o = Fb.toInt(a['lesson_order']).compareTo(Fb.toInt(b['lesson_order']));
+    return o != 0 ? o : Fb.byIdAsc(a, b);
+  }
+
   Future<List<Map<String, dynamic>>> getLessons(int courseId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
+    await Fb.myId(); // must be signed in
+    final rows = await Fb.where('lessons', 'course_id', courseId);
+    rows.sort(_byOrder);
+    final course = await Fb.getById('courses', courseId);
+    return [
+      for (final l in rows)
+        {...l, 'lesson_id': l['id'], 'course_title': course?['title'] ?? ''},
+    ];
+  }
 
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in to view lessons.');
+  Future<void> _checkCourseOwner(int courseId) async {
+    final role = await Fb.myRole();
+    if (role == 'admin') return;
+    if (role != 'teacher') throw Exception('Only teachers can manage lessons.');
+    final c = await Fb.getById('courses', courseId);
+    if (c == null) throw Exception('Course not found.');
+    if (Fb.toInt(c['teacher_id']) != await Fb.myId()) {
+      throw Exception('You can only manage lessons of your own courses.');
     }
-
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/lessons/course/$courseId'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-          },
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 200 && data['success'] == true) {
-      final lessons = data['lessons'] as List<dynamic>;
-
-      return lessons
-          .map((lesson) => Map<String, dynamic>.from(lesson))
-          .toList();
-    }
-
-    throw Exception(data['message'] ?? 'Unable to load lessons.');
   }
 
   Future<Map<String, dynamic>> addLesson({
@@ -48,37 +42,23 @@ class ApiLessonService {
     String? content,
     required int lessonOrder,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in first.');
-    }
-
-    final response = await http
-        .post(
-          Uri.parse('${ApiConfig.baseUrl}/api/lessons'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({
-            'course_id': courseId,
-            'title': title,
-            'description': description,
-            'content': content,
-            'lesson_order': lessonOrder,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 201 && data['success'] == true) {
-      return Map<String, dynamic>.from(data);
-    }
-
-    throw Exception(data['message'] ?? 'Unable to add lesson.');
+    await _checkCourseOwner(courseId);
+    if (title.trim().isEmpty) throw Exception('Lesson title is required.');
+    final row = await Fb.insert('lessons', {
+      'course_id': courseId,
+      'title': title.trim(),
+      'description': description ?? '',
+      'content': content ?? '',
+      'lesson_order': lessonOrder,
+    });
+    await Fb.log('lesson_added', 'Added lesson "${title.trim()}"');
+    return {
+      'success': true,
+      'message': 'Lesson added successfully.',
+      'lesson': row,
+      'id': row['id'],
+      'lesson_id': row['id'],
+    };
   }
 
   Future<Map<String, dynamic>> updateLesson({
@@ -88,95 +68,36 @@ class ApiLessonService {
     String? content,
     required int lessonOrder,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in first.');
-    }
-
-    final response = await http
-        .put(
-          Uri.parse('${ApiConfig.baseUrl}/api/lessons/$lessonId'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({
-            'title': title,
-            'description': description,
-            'content': content,
-            'lesson_order': lessonOrder,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 200 && data['success'] == true) {
-      return Map<String, dynamic>.from(data);
-    }
-
-    throw Exception(data['message'] ?? 'Unable to update lesson.');
+    final l = await Fb.getById('lessons', lessonId);
+    if (l == null) throw Exception('Lesson not found.');
+    await _checkCourseOwner(Fb.toInt(l['course_id']));
+    await Fb.update('lessons', lessonId, {
+      'title': title.trim(),
+      'description': description ?? '',
+      'content': content ?? '',
+      'lesson_order': lessonOrder,
+      'updated_at': Fb.nowIso(),
+    });
+    return {'success': true, 'message': 'Lesson updated successfully.'};
   }
 
   Future<void> deleteLesson(int lessonId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in first.');
-    }
-
-    final response = await http
-        .delete(
-          Uri.parse('${ApiConfig.baseUrl}/api/lessons/$lessonId'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-          },
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 200 && data['success'] == true) {
-      return;
-    }
-
-    throw Exception(data['message'] ?? 'Unable to delete lesson.');
+    final l = await Fb.getById('lessons', lessonId);
+    if (l == null) return;
+    await _checkCourseOwner(Fb.toInt(l['course_id']));
+    await Fb.delete('lessons', lessonId);
+    await Fb.deleteWhere('lesson_materials', 'lesson_id', lessonId);
+    await Fb.deleteWhere('lesson_progress', 'lesson_id', lessonId);
+    await Fb.log('lesson_deleted', 'Deleted lesson "${l['title']}"');
   }
 
   // Lesson Materials
 
   Future<List<Map<String, dynamic>>> getLessonMaterials(int lessonId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in first.');
-    }
-
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/lessons/$lessonId/materials'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-          },
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 200 && data['success'] == true) {
-      final materials = data['materials'] as List<dynamic>;
-      return materials
-          .map((material) => Map<String, dynamic>.from(material))
-          .toList();
-    }
-
-    throw Exception(data['message'] ?? 'Unable to load lesson materials.');
+    await Fb.myId();
+    final rows = await Fb.where('lesson_materials', 'lesson_id', lessonId);
+    rows.sort(Fb.byIdAsc);
+    return rows;
   }
 
   Future<Map<String, dynamic>> addLessonMaterial({
@@ -186,62 +107,81 @@ class ApiLessonService {
     String? url,
     String? filePath,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
+    final l = await Fb.getById('lessons', lessonId);
+    if (l == null) throw Exception('Lesson not found.');
+    await _checkCourseOwner(Fb.toInt(l['course_id']));
+    final row = await Fb.insert('lesson_materials', {
+      'lesson_id': lessonId,
+      'type': type,
+      'title': title.trim(),
+      'url': url,
+      'file_path': filePath,
+    });
+    return {'success': true, 'message': 'Material added.', 'material': row};
+  }
 
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in first.');
+  Future<void> reorderLessons({
+    required int courseId,
+    required List<int> lessonIds,
+  }) async {
+    await _checkCourseOwner(courseId);
+    final batch = Fb.db.batch();
+    for (var i = 0; i < lessonIds.length; i++) {
+      batch.update(Fb.col('lessons').doc('${lessonIds[i]}'), {
+        'lesson_order': i + 1,
+      });
     }
+    await batch.commit();
+  }
 
-    final response = await http
-        .post(
-          Uri.parse('${ApiConfig.baseUrl}/api/lessons/$lessonId/materials'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({
-            'type': type,
-            'title': title,
-            'url': url,
-            'file_path': filePath,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 201 && data['success'] == true) {
-      return Map<String, dynamic>.from(data);
+  /// Files are stored inside Firestore as a data: link (max ~700 KB),
+  /// because Firebase Storage needs a paid plan.
+  Future<Map<String, dynamic>> uploadLessonMaterial({
+    required int lessonId,
+    required String filePath,
+    required String fileName,
+    String? title,
+  }) async {
+    final bytes = await File(filePath).readAsBytes();
+    if (bytes.length > 700 * 1024) {
+      throw Exception(
+          'File is too large (max 700 KB). Upload it to Google Drive and add the link instead.');
     }
-
-    throw Exception(data['message'] ?? 'Unable to add lesson material.');
+    final ext = fileName.split('.').last.toLowerCase();
+    const mimes = {
+      'pdf': 'application/pdf',
+      'jpg': 'image/jpeg',
+      'jpeg': 'image/jpeg',
+      'png': 'image/png',
+      'webp': 'image/webp',
+      'mp3': 'audio/mpeg',
+      'm4a': 'audio/mp4',
+      'mp4': 'video/mp4',
+    };
+    final mime = mimes[ext] ?? 'application/octet-stream';
+    final type = ext == 'pdf'
+        ? 'pdf'
+        : mime.startsWith('image')
+            ? 'image'
+            : mime.startsWith('audio')
+                ? 'audio'
+                : mime.startsWith('video')
+                    ? 'video'
+                    : 'file';
+    return addLessonMaterial(
+      lessonId: lessonId,
+      type: type,
+      title: (title ?? fileName).trim().isEmpty ? fileName : title!,
+      url: 'data:$mime;base64,${base64Encode(bytes)}',
+      filePath: fileName,
+    );
   }
 
   Future<void> deleteLessonMaterial(int materialId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in first.');
-    }
-
-    final response = await http
-        .delete(
-          Uri.parse('${ApiConfig.baseUrl}/api/lessons/materials/$materialId'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-          },
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-
-    if (response.statusCode == 200 && data['success'] == true) {
-      return;
-    }
-
-    throw Exception(data['message'] ?? 'Unable to delete lesson material.');
+    final m = await Fb.getById('lesson_materials', materialId);
+    if (m == null) return;
+    final l = await Fb.getById('lessons', Fb.toInt(m['lesson_id']));
+    if (l != null) await _checkCourseOwner(Fb.toInt(l['course_id']));
+    await Fb.delete('lesson_materials', materialId);
   }
 }

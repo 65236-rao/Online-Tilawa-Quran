@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../theme/app_theme.dart';
+import '../../widgets/tilawa_ui.dart';
+
 import '../../models/quran_models.dart';
 import '../../services/quran_repository.dart';
 import 'surah_reader_screen.dart';
@@ -118,64 +121,137 @@ class _VerseSearchScreenState extends State<VerseSearchScreen> {
         body = const Center(child: Text('No verses found.'));
       } else {
         body = ListView.separated(
-          itemCount: hits.length,
-          separatorBuilder: (_, _) => const Divider(height: 1),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          itemCount: hits.length + 1,
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
           itemBuilder: (context, i) {
-            final h = hits[i];
+            if (i == 0) {
+              return Text(
+                '${hits.length}${hits.length >= 100 ? '+' : ''} results for "${_query.trim()}"',
+                style: const TextStyle(color: AppColors.muted, fontSize: 11),
+              );
+            }
+            final h = hits[i - 1];
             final isUrdu = h.language == 'Urdu';
-            return ListTile(
-              title: Text(
-                '${h.surah.transliteration} '
-                '${h.surah.number}:${h.verse.number}  •  ${h.language}',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text(
-                h.text,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                textDirection: isUrdu ? TextDirection.rtl : TextDirection.ltr,
-                style: isUrdu
-                    ? const TextStyle(fontFamily: 'NotoNastaliqUrdu', height: 2)
-                    : null,
-              ),
+            return TCard(
+              padding: const EdgeInsets.all(14),
               onTap: () => _openVerse(h.surah, h.verse.number),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${h.surah.transliteration} '
+                          '${h.surah.number}:${h.verse.number}',
+                          style: const TextStyle(
+                            color: AppColors.ink,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const Icon(Icons.arrow_forward,
+                          size: 16, color: AppColors.ink),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    h.verse.arabic,
+                    textAlign: TextAlign.right,
+                    textDirection: TextDirection.rtl,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'AmiriQuran',
+                      fontSize: 20,
+                      height: 1.9,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    h.text,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    textDirection:
+                        isUrdu ? TextDirection.rtl : TextDirection.ltr,
+                    style: isUrdu
+                        ? const TextStyle(
+                            fontFamily: 'NotoNastaliqUrdu',
+                            height: 2,
+                            fontSize: 13,
+                            color: AppColors.ink,
+                          )
+                        : const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.ink,
+                            height: 1.4,
+                          ),
+                  ),
+                ],
+              ),
             );
           },
         );
-        if (hits.length >= 100) {
-          body = Column(
-            children: [
-              const Padding(
-                padding: EdgeInsets.all(8),
-                child: Text(
-                  'Showing the first 100 matches. Refine your search.',
-                ),
-              ),
-              Expanded(child: body),
-            ],
-          );
-        }
       }
     }
 
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: TextField(
-          controller: _controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'Search translation or type 2:255',
-            border: InputBorder.none,
-          ),
-          onChanged: _onChanged,
+      backgroundColor: AppColors.ivory,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 8, 20, 0),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Back',
+                    icon: const Icon(Icons.arrow_back, color: AppColors.ink),
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                  const Text(
+                    'Search verses',
+                    style: TextStyle(
+                      color: AppColors.ink,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: TextField(
+                controller: _controller,
+                autofocus: true,
+                onChanged: _onChanged,
+                decoration: InputDecoration(
+                  hintText: 'Search translation or type 2:255',
+                  prefixIcon: const Icon(Icons.search, color: AppColors.muted),
+                  filled: true,
+                  fillColor: Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: const BorderSide(color: AppColors.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide:
+                        const BorderSide(color: AppColors.emerald, width: 1.5),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(child: body),
+          ],
         ),
       ),
-      body: body,
     );
   }
 }

@@ -1,23 +1,9 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../../config/api_config.dart';
+import '../firebase/fb.dart';
 
 class ApiActivityService {
   ApiActivityService._();
 
   static final ApiActivityService instance = ApiActivityService._();
-
-  Future<String> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-    if (token == null || token.isEmpty) {
-      throw Exception('Please log in again.');
-    }
-    return token;
-  }
 
   Future<void> recordReading({
     required int surah,
@@ -27,29 +13,15 @@ class ApiActivityService {
     double duration = 0,
     String? date,
   }) async {
-    final token = await _getToken();
-    final response = await http
-        .post(
-          Uri.parse('${ApiConfig.baseUrl}/api/activity/reading'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({
-            'surah': surah,
-            'ayah_from': ayahFrom,
-            'ayah_to': ayahTo,
-            'ayah_count': ayahCount,
-            'duration': duration,
-            'date': date,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (!(response.statusCode == 201 && data['success'] == true)) {
-      throw Exception(data['message'] ?? 'Failed to record reading session.');
-    }
+    await Fb.insert('reading_sessions', {
+      'user_id': await Fb.myId(),
+      'surah_number': surah,
+      'ayah_start': ayahFrom,
+      'ayah_end': ayahTo,
+      'ayahs_read': ayahCount,
+      'duration_seconds': duration.round(),
+      'activity_date': date ?? Fb.today(),
+    });
   }
 
   Future<void> recordListening({
@@ -60,44 +32,30 @@ class ApiActivityService {
     double duration = 0,
     String? date,
   }) async {
-    final token = await _getToken();
-    final response = await http
-        .post(
-          Uri.parse('${ApiConfig.baseUrl}/api/activity/listening'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({
-            'surah': surah,
-            'ayah_from': ayahFrom,
-            'ayah_to': ayahTo,
-            'reciter': reciter,
-            'duration': duration,
-            'date': date,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (!(response.statusCode == 201 && data['success'] == true)) {
-      throw Exception(data['message'] ?? 'Failed to record listening session.');
-    }
+    await Fb.insert('listening_sessions', {
+      'user_id': await Fb.myId(),
+      'surah_number': surah,
+      'ayah_number': ayahFrom,
+      'reciter_name': reciter,
+      'duration_seconds': duration.round(),
+      'activity_date': date ?? Fb.today(),
+    });
   }
 
   Future<Map<String, dynamic>> getSummary() async {
-    final token = await _getToken();
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/activity/summary'),
-          headers: {'Authorization': 'Bearer $token'},
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return Map<String, dynamic>.from(data['summary']);
-    }
-    throw Exception(data['message'] ?? 'Unable to load activity summary.');
+    final me = await Fb.myId();
+    final reading = await Fb.where('reading_sessions', 'user_id', me);
+    final listening = await Fb.where('listening_sessions', 'user_id', me);
+    final today = Fb.today();
+    int sum(Iterable<Map<String, dynamic>> r, String k) =>
+        r.fold(0, (s, x) => s + Fb.toInt(x[k]));
+    return {
+      'ayahs_read': sum(reading, 'ayahs_read'),
+      'reading_sessions': reading.length,
+      'listening_sessions': listening.length,
+      'listening_seconds': sum(listening, 'duration_seconds'),
+      'today_ayahs':
+          sum(reading.where((r) => r['activity_date'] == today), 'ayahs_read'),
+    };
   }
 }

@@ -1,12 +1,11 @@
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../config/api_config.dart';
 import '../../services/api/api_enrollment_service.dart';
 import 'student_lesson_detail_screen.dart';
+import '../../services/api/api_lesson_service.dart';
+import '../../services/api/api_courses_service.dart';
+import '../../theme/app_theme.dart';
 
 class StudentEnrollmentsScreen extends StatefulWidget {
   const StudentEnrollmentsScreen({super.key});
@@ -40,21 +39,8 @@ class _StudentEnrollmentsScreenState extends State<StudentEnrollmentsScreen> {
         if (courseId == null) continue;
 
         try {
-          final prefs = await SharedPreferences.getInstance();
-          final token = prefs.getString('api_token');
-          if (token == null || token.isEmpty) continue;
-
-          final response = await http
-              .get(
-                Uri.parse('${ApiConfig.baseUrl}/api/courses/$courseId'),
-                headers: {'Authorization': 'Bearer $token'},
-              )
-              .timeout(const Duration(seconds: 15));
-
-          final data = jsonDecode(response.body);
-          if (response.statusCode == 200 && data['success'] == true) {
-            e['course'] = data['course'];
-          }
+          e['course'] = await ApiCoursesService.instance
+              .getCourse((courseId as num).toInt());
         } catch (_) {
           e['course'] = null;
         }
@@ -101,9 +87,9 @@ class _StudentEnrollmentsScreenState extends State<StudentEnrollmentsScreen> {
       case 'enrolled':
       case 'in_progress':
       case 'completed':
-        return Colors.green;
+        return AppColors.emerald;
       case 'rejected':
-        return Colors.red;
+        return const Color(0xFFC0392B);
       default:
         return Colors.grey;
     }
@@ -297,7 +283,7 @@ class _StudentEnrollmentsScreenState extends State<StudentEnrollmentsScreen> {
                                         : 'Continue Learning',
                                   ),
                                   style: FilledButton.styleFrom(
-                                    backgroundColor: Colors.green,
+                                    backgroundColor: AppColors.emerald,
                                     foregroundColor: Colors.white,
                                     minimumSize: const Size.fromHeight(48),
                                   ),
@@ -429,24 +415,7 @@ class _StudentCourseLearningScreenState extends State<StudentCourseLearningScree
   }
 
   Future<List<Map<String, dynamic>>> httpGetLessons(int courseId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('api_token');
-    if (token == null || token.isEmpty) throw Exception('Please log in.');
-
-    final response = await http
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/lessons/course/$courseId'),
-          headers: {'Authorization': 'Bearer $token'},
-        )
-        .timeout(const Duration(seconds: 15));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return (data['lessons'] as List)
-          .map((l) => Map<String, dynamic>.from(l))
-          .toList();
-    }
-    throw Exception(data['message'] ?? 'Failed to load lessons.');
+    return ApiLessonService.instance.getLessons(courseId);
   }
 
   @override

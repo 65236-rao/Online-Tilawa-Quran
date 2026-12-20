@@ -29,7 +29,11 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        title: const Text('Bookmarks'),
+        titleSpacing: 0,
+        title: const Text(
+          'Bookmarks',
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+        ),
       ),
       body: FutureBuilder<List<Surah>>(
         future: QuranRepository.instance.load(),
@@ -63,16 +67,30 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
 
               return Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                    child: TextField(
-                      decoration: const InputDecoration(
-                        hintText: 'Search bookmarks...',
-                        prefixIcon: Icon(Icons.search, color: AppColors.muted),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Verses you saved to return to.',
+                        style: TextStyle(color: AppColors.muted, fontSize: 13),
                       ),
-                      onChanged: (v) => setState(() => _query = v),
                     ),
                   ),
+                  if (all.length > 3)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                      child: TextField(
+                        decoration: const InputDecoration(
+                          hintText: 'Search bookmarks...',
+                          prefixIcon: Icon(
+                            Icons.search,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                        onChanged: (v) => setState(() => _query = v),
+                      ),
+                    ),
                   Expanded(
                     child: items.isEmpty
                         ? Center(
@@ -87,24 +105,24 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                             ),
                           )
                         : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                             itemCount: items.length,
                             separatorBuilder: (_, _) =>
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 12),
                             itemBuilder: (context, i) {
                               final b = items[i];
                               final surah = surahs[b.surah - 1];
                               final verse = surah.verses[b.verse - 1];
                               return Material(
-                                color: AppColors.ivoryLight,
+                                color: Colors.white,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
+                                  borderRadius: BorderRadius.circular(20),
                                   side: const BorderSide(
                                     color: AppColors.border,
                                   ),
                                 ),
                                 child: InkWell(
-                                  borderRadius: BorderRadius.circular(16),
+                                  borderRadius: BorderRadius.circular(20),
                                   onTap: () => Navigator.of(context).push(
                                     MaterialPageRoute<void>(
                                       builder: (_) => SurahReaderScreen(
@@ -114,66 +132,90 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                                     ),
                                   ),
                                   child: Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Row(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      6,
+                                      4,
+                                      16,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
                                       children: [
-                                        Container(
-                                          width: 42,
-                                          height: 42,
-                                          decoration: BoxDecoration(
-                                            color: AppColors.emerald,
-                                            borderRadius: BorderRadius.circular(
-                                              12,
+                                        Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.bookmark,
+                                              size: 16,
+                                              color: AppColors.gold,
                                             ),
-                                          ),
-                                          child: const Icon(
-                                            Icons.bookmark,
-                                            color: AppColors.gold,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                surah.transliteration,
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                '${surah.transliteration} '
+                                                '${b.surah}:${b.verse}',
                                                 style: const TextStyle(
                                                   fontWeight: FontWeight.w700,
-                                                  fontSize: 16,
+                                                  fontSize: 13,
                                                   color: AppColors.ink,
                                                 ),
                                               ),
-                                              Text(
-                                                'Ayah ${b.verse} • ${b.surah}:${b.verse}',
-                                                style: const TextStyle(
-                                                  color: AppColors.emerald,
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
+                                            ),
+                                            PopupMenuButton<String>(
+                                              tooltip: 'More',
+                                              icon: const Icon(
+                                                Icons.more_vert,
+                                                size: 18,
+                                                color: AppColors.muted,
                                               ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                verse.english,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  color: AppColors.muted,
-                                                  fontSize: 12.5,
+                                              onSelected: (_) =>
+                                                  state.toggleBookmark(
+                                                    b.surah,
+                                                    b.verse,
+                                                  ),
+                                              itemBuilder: (_) => const [
+                                                PopupMenuItem(
+                                                  value: 'remove',
+                                                  child: Text(
+                                                    'Remove bookmark',
+                                                  ),
                                                 ),
-                                              ),
-                                            ],
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            right: 12,
+                                          ),
+                                          child: Text(
+                                            verse.arabic,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            textAlign: TextAlign.right,
+                                            textDirection: TextDirection.rtl,
+                                            style: const TextStyle(
+                                              fontFamily: 'AmiriQuran',
+                                              fontSize: 22,
+                                              height: 1.9,
+                                              color: AppColors.ink,
+                                            ),
                                           ),
                                         ),
-                                        IconButton(
-                                          tooltip: 'Remove bookmark',
-                                          icon: const Icon(
-                                            Icons.delete_outline,
+                                        const SizedBox(height: 6),
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            right: 12,
                                           ),
-                                          onPressed: () => state.toggleBookmark(
-                                            b.surah,
-                                            b.verse,
+                                          child: Text(
+                                            verse.english,
+                                            maxLines: 3,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: AppColors.muted,
+                                              fontSize: 13,
+                                              height: 1.45,
+                                            ),
                                           ),
                                         ),
                                       ],

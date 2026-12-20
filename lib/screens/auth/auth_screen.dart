@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../services/api/api_auth_service.dart';
 import '../../services/user_state_service.dart';
 import '../../theme/app_theme.dart';
-import '../../theme/ornaments.dart';
+import '../../theme/brand_mark.dart';
 import 'pending_approval_screen.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -37,7 +37,6 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _busy = false;
   String? _error;
   String _selectedRole = 'student';
-  String _loginRole = 'student';
 
   String? validateEmail(String? value) {
     if (value == null || value.trim().isEmpty) {
@@ -75,7 +74,7 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _login() async {
     if (!_loginKey.currentState!.validate()) return;
 
-    debugPrint('🔐 [AuthScreen] _login called with _loginRole=$_loginRole, _email=${_email.text.trim()}');
+    debugPrint('🔐 [AuthScreen] _login called, _email=${_email.text.trim()}');
 
     setState(() {
       _busy = true;
@@ -85,7 +84,6 @@ class _AuthScreenState extends State<AuthScreen> {
     final r = await ApiAuthService.instance.login(
       email: _email.text.trim(),
       password: _password.text,
-      expectedRole: _loginRole,
     );
 
     if (!mounted) return;
@@ -96,6 +94,14 @@ class _AuthScreenState extends State<AuthScreen> {
         _remember ? _email.text.trim() : '',
       );
       Navigator.of(context).pop(true);
+    } else if (r.message.contains('pending')) {
+      setState(() => _busy = false);
+      await _showPending(
+        email: _email.text.trim(),
+        password: _password.text,
+        role: r.role ?? 'student',
+        name: r.name,
+      );
     } else {
       debugPrint('🔐 [AuthScreen] Login failed: ${r.message}');
       setState(() {
@@ -103,6 +109,31 @@ class _AuthScreenState extends State<AuthScreen> {
         _error = r.message;
       });
     }
+  }
+
+  /// Shows "Awaiting approval"; "Check again" retries the sign-in and
+  /// enters the app as soon as the admin has approved the account.
+  Future<void> _showPending({
+    required String email,
+    required String password,
+    required String role,
+    String? name,
+  }) async {
+    final approved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => PendingApprovalScreen(
+          email: email,
+          role: role,
+          name: name,
+          onCheckAgain: () async =>
+              (await ApiAuthService.instance.login(
+                email: email,
+                password: password,
+              )).ok,
+        ),
+      ),
+    );
+    if (approved == true && mounted) Navigator.of(context).pop(true);
   }
 
   Future<void> _signUp() async {
@@ -124,14 +155,11 @@ class _AuthScreenState extends State<AuthScreen> {
     if (!mounted) return;
 
     if (r.ok) {
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => PendingApprovalScreen(
-            email: _regEmail.text.trim(),
-            role: _selectedRole == 'teacher' ? 'Teacher' : 'Student',
-            submittedDate: 'Today',
-          ),
-        ),
+      await _showPending(
+        email: _regEmail.text.trim(),
+        password: _regPassword.text,
+        role: _selectedRole,
+        name: _name.text.trim(),
       );
 
       if (!mounted) return;
@@ -181,16 +209,17 @@ class _AuthScreenState extends State<AuthScreen> {
       onTap: _busy ? null : onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        height: 44,
+        height: 38,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? AppColors.emerald : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+          color: selected ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(11),
         ),
         child: Text(
           text,
           style: TextStyle(
-            color: selected ? Colors.white : AppColors.ink,
+            color: selected ? AppColors.emerald : AppColors.muted,
+            fontSize: 14,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -205,34 +234,6 @@ class _AuthScreenState extends State<AuthScreen> {
     ),
     onPressed: () => setState(() => _hide = !_hide),
   );
-
-  Widget _roleChoice(String value, String label, IconData icon) {
-    final selected = _loginRole == value;
-    return ChoiceChip(
-      selected: selected,
-      avatar: Icon(
-        icon,
-        size: 18,
-        color: selected ? Colors.white : AppColors.emerald,
-      ),
-      label: Text(label),
-      onSelected: _busy
-          ? null
-          : (_) => setState(() {
-              _loginRole = value;
-              _error = null;
-            }),
-      selectedColor: AppColors.emerald,
-      backgroundColor: Colors.white,
-      side: BorderSide(color: selected ? AppColors.emerald : AppColors.border),
-      labelStyle: TextStyle(
-        color: selected ? Colors.white : AppColors.ink,
-        fontWeight: FontWeight.w700,
-      ),
-      showCheckmark: false,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
-    );
-  }
 
   Widget _accountTypeCard({
     required String role,
@@ -295,25 +296,6 @@ class _AuthScreenState extends State<AuthScreen> {
     key: _loginKey,
     child: Column(
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            'Continue as',
-            style: Theme.of(context).textTheme.titleSmall
-                ?.copyWith(color: AppColors.ink, fontWeight: FontWeight.w700),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            _roleChoice('student', 'Student', Icons.school_outlined),
-            _roleChoice('teacher', 'Teacher', Icons.co_present_outlined),
-            _roleChoice('admin', 'Admin', Icons.admin_panel_settings_outlined),
-          ],
-        ),
-        const SizedBox(height: 16),
         TextFormField(
           controller: _email,
           keyboardType: TextInputType.emailAddress,
@@ -376,6 +358,32 @@ class _AuthScreenState extends State<AuthScreen> {
                     'Login',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.paleGreen,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: const Row(
+            children: [
+              Icon(Icons.shield, size: 22, color: AppColors.emerald),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'No need to pick a role — Student, Teacher or Admin is '
+                  'detected automatically from your account.',
+                  style: TextStyle(
+                    color: AppColors.emerald,
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -494,119 +502,158 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
-      backgroundColor: AppColors.emeraldDark,
+      backgroundColor: AppColors.ivory,
       resizeToAvoidBottomInset: true,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0, -0.6),
-                  radius: 1.1,
-                  colors: [AppColors.emerald, AppColors.emeraldDeep],
-                ),
-              ),
-            ),
-          ),
-          SafeArea(
-            child: Column(
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: IconButton(
-                    tooltip: 'Back',
-                    icon: const Icon(Icons.arrow_back, color: Colors.white),
-                    onPressed: () => Navigator.of(context).pop(false),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                  sliver: SliverList.list(
+                    children: [
+                      Row(
+                        children: [
+                          IconButton(
+                            tooltip: 'Back',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            icon: const Icon(Icons.arrow_back,
+                                color: AppColors.emerald),
+                            onPressed: () => Navigator.of(context).pop(false),
+                          ),
+                          if (_register) ...[
+                            const SizedBox(width: 12),
+                            const Text(
+                              'Create account',
+                              style: TextStyle(
+                                color: AppColors.ink,
+                                fontSize: 19,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      if (_register)
+                        const Text(
+                          'Join Tilawa to read, learn and track your progress.',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 14,
+                            height: 1.45,
+                          ),
+                        )
+                      else ...[
+                        if (!keyboardOpen) ...[
+                          const Center(
+                            child: TilawaLogo(markSize: 72, showTagline: true),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+                        const Text(
+                          'Welcome back',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: AppColors.ink,
+                            fontSize: 26,
+                            fontWeight: FontWeight.w700,
+                            height: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Sign in to continue your Quran journey',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 14,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: AppColors.paleGreen,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            _tab(
+                              'Login',
+                              !_register,
+                              () => setState(() {
+                                _register = false;
+                                _error = null;
+                              }),
+                            ),
+                            _tab(
+                              'Register',
+                              _register,
+                              () => setState(() {
+                                _register = true;
+                                _error = null;
+                              }),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      _register ? _registerForm() : _loginForm(),
+                    ],
                   ),
                 ),
-                if (MediaQuery.viewInsetsOf(context).bottom == 0)
-                  const ArchLogo(width: 150),
-                Expanded(
-                  child: Container(
-                    width: double.infinity,
-                    decoration: const BoxDecoration(
-                      color: AppColors.ivory,
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(30),
-                      ),
-                    ),
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(22, 22, 22, 24),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 460),
-                          child: Column(
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (!_register)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.all(4),
-                                decoration: BoxDecoration(
-                                  color: AppColors.ivoryLight,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: AppColors.border),
+                              const Text(
+                                "Don't have an account?",
+                                style: TextStyle(
+                                  color: AppColors.muted,
+                                  fontSize: 14,
                                 ),
-                                child: Row(
-                                  children: [
-                                    _tab(
-                                      'Login',
-                                      !_register,
-                                      () => setState(() {
-                                        _register = false;
-                                        _error = null;
-                                      }),
-                                    ),
-                                    _tab(
-                                      'Register',
-                                      _register,
-                                      () => setState(() {
+                              ),
+                              TextButton(
+                                onPressed: _busy
+                                    ? null
+                                    : () => setState(() {
                                         _register = true;
                                         _error = null;
                                       }),
-                                    ),
-                                  ],
+                                child: const Text(
+                                  'Register',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
                                 ),
-                              ),
-                              const SizedBox(height: 18),
-                              _register ? _registerForm() : _loginForm(),
-                              const SizedBox(height: 14),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    _register
-                                        ? 'Already have an account?'
-                                        : "Don't have an account?",
-                                  ),
-                                  TextButton(
-                                    onPressed: _busy
-                                        ? null
-                                        : () => setState(() {
-                                            _register = !_register;
-                                            _error = null;
-                                          }),
-                                    child: Text(
-                                      _register ? 'Login' : 'Sign Up',
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              TextButton(
-                                onPressed: () =>
-                                    Navigator.of(context).pop(false),
-                                child: const Text('Maybe later'),
                               ),
                             ],
                           ),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(false),
+                          child: const Text('Maybe later'),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
