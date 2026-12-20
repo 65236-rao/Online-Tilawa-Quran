@@ -65,3 +65,6 @@ tools/serviceAccountKey.json
 TEST_LOGINS.txt
 .backup_*/
 android/build/
+public_site/
+.flutter-sdk/
+.vercel/

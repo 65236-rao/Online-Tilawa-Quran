@@ -1,0 +1,10 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="260" height="260" viewBox="0 0 260 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Star" clip-path="url(#clip0_0_4)">
+<path id="Vector" d="M130 0L167.804 38.714L221.936 38.064L221.286 92.196L260 130L221.286 167.804L221.936 221.936L167.804 221.286L130 260L92.196 221.286L38.064 221.936L38.714 167.804L0 130L38.714 92.196L38.064 38.064L92.196 38.714L130 0Z" stroke-width="0.8" stroke="#F2B441"/>
+</g>
+<defs>
+<clipPath id="clip0_0_4">
+<rect width="260" height="260" fill="white"/>
+</clipPath>
+</defs>
+</svg>
